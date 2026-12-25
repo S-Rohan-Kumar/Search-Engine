@@ -129,6 +129,7 @@ describe('Concurrent CrawlWorker & BullMQ integration', () => {
           heartbeatIntervalMs: 100,
           maxDepth: 1,
           allowedDomains: ['127.0.0.1'],
+          fetchOptions: { allowPrivateNetwork: true },
           registry,
           onPageCrawled: (page) => {
             crawledUrls.push(page.finalUrl);

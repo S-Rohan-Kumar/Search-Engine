@@ -200,6 +200,7 @@ describe('CrawlWorker unit', () => {
       heartbeatIntervalMs: 0,
       maxDepth: 1,
       allowedDomains: ['127.0.0.1'],
+      fetchOptions: { allowPrivateNetwork: true },
       onPageCrawled: (page) => {
         crawledTitles.push(page.title);
       },
@@ -228,6 +229,7 @@ describe('CrawlWorker unit', () => {
       recoverIntervalMs: 0,
       heartbeatIntervalMs: 0,
       allowedDomains: ['127.0.0.1'],
+      fetchOptions: { allowPrivateNetwork: true },
     });
 
     await worker.start();

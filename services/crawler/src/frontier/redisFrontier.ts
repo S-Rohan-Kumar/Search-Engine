@@ -72,6 +72,15 @@ export interface FrontierStats {
   completed: number;
   failed: number;
   dedup: number;
+  dlq?: number;
+}
+
+export interface DeadLetterEntry {
+  url: string;
+  domain: string;
+  retryCount: number;
+  lastError: string;
+  failedAt: number;
 }
 
 export interface RecoveredLease {
@@ -145,11 +154,11 @@ export class RedisUrlFrontier implements FrontierClient {
       lua: COMPLETE_URL_LUA,
     });
     client.defineCommand('frontierFail', {
-      numberOfKeys: 5,
+      numberOfKeys: 6,
       lua: FAIL_URL_LUA,
     });
     client.defineCommand('frontierRecover', {
-      numberOfKeys: 6,
+      numberOfKeys: 7,
       lua: RECOVER_EXPIRED_LEASES_LUA,
     });
 
@@ -276,6 +285,7 @@ export class RedisUrlFrontier implements FrontierClient {
       this.keys.processing,
       this.keys.retry,
       this.keys.failed,
+      this.keys.dlq,
       this.keys.domainInflight,
       this.keys.meta,
       url,
@@ -293,6 +303,7 @@ export class RedisUrlFrontier implements FrontierClient {
       this.keys.processing,
       this.keys.pending,
       this.keys.failed,
+      this.keys.dlq,
       this.keys.domainInflight,
       this.keys.meta,
       this.keys.seq,
@@ -301,6 +312,11 @@ export class RedisUrlFrontier implements FrontierClient {
     );
     const parsed = JSON.parse(raw) as RecoveredLease[] | Record<string, never>;
     return Array.isArray(parsed) ? parsed : [];
+  }
+
+  async getDeadLetterEntries(): Promise<DeadLetterEntry[]> {
+    const raw = await this.redis.hgetall(this.keys.dlq);
+    return Object.values(raw).map((v) => JSON.parse(v) as DeadLetterEntry);
   }
 
   async getMetadata(url: string): Promise<FrontierUrlRecord | null> {
@@ -318,16 +334,17 @@ export class RedisUrlFrontier implements FrontierClient {
   }
 
   async getStats(): Promise<FrontierStats> {
-    const [pending, processing, retryWait, completed, failed, dedup] = await Promise.all([
+    const [pending, processing, retryWait, completed, failed, dedup, dlq] = await Promise.all([
       this.redis.zcard(this.keys.pending),
       this.redis.zcard(this.keys.processing),
       this.redis.zcard(this.keys.retry),
       this.redis.scard(this.keys.completed),
       this.redis.scard(this.keys.failed),
       this.redis.scard(this.keys.dedup),
+      this.redis.hlen(this.keys.dlq),
     ]);
 
-    return { pending, processing, retryWait, completed, failed, dedup };
+    return { pending, processing, retryWait, completed, failed, dedup, dlq };
   }
 
   async clear(): Promise<void> {
@@ -338,6 +355,7 @@ export class RedisUrlFrontier implements FrontierClient {
       this.keys.retry,
       this.keys.completed,
       this.keys.failed,
+      this.keys.dlq,
       this.keys.domainNextAllowed,
       this.keys.domainInflight,
       this.keys.workers,

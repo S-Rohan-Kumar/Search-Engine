@@ -1,4 +1,8 @@
 import { isAllowedDomain, normalizeUrl } from './url.js';
+import {
+  resolveAndValidateHost,
+  type ValidatedAddress,
+} from './security/ssrf.js';
 
 export type FetchFailureReason =
   | 'http_error'
@@ -8,7 +12,8 @@ export type FetchFailureReason =
   | 'response_too_large'
   | 'too_many_redirects'
   | 'invalid_redirect'
-  | 'disallowed_redirect_domain';
+  | 'disallowed_redirect_domain'
+  | 'ssrf_blocked';
 
 export interface FetchOptions {
   timeoutMs?: number;
@@ -17,6 +22,8 @@ export interface FetchOptions {
   userAgent?: string;
   allowedDomains?: string[];
   includeSubdomains?: boolean;
+  allowPrivateNetwork?: boolean;
+  lookupFn?: (hostname: string) => Promise<ValidatedAddress[]>;
 }
 
 export type FetchResult =
@@ -101,6 +108,7 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
   const maxRedirects = options.maxRedirects ?? 5;
   const userAgent = options.userAgent ?? 'CrawlScopeBot/0.1';
   const includeSubdomains = options.includeSubdomains ?? false;
+  const allowPrivateNetwork = options.allowPrivateNetwork ?? false;
 
   const startTime = Date.now();
   const controller = new AbortController();
@@ -111,6 +119,36 @@ export async function fetchPage(url: string, options: FetchOptions = {}): Promis
 
   try {
     for (let hop = 0; hop <= maxRedirects; hop++) {
+      let parsedCurrent: URL;
+      try {
+        parsedCurrent = new URL(currentUrl);
+      } catch {
+        return {
+          ok: false,
+          url,
+          finalUrl: currentUrl,
+          reason: 'invalid_redirect',
+          error: `Invalid URL: ${currentUrl}`,
+          durationMs: Date.now() - startTime,
+        };
+      }
+
+      try {
+        await resolveAndValidateHost(parsedCurrent.hostname, {
+          allowPrivateNetwork,
+          lookupFn: options.lookupFn,
+        });
+      } catch (ssrfErr) {
+        return {
+          ok: false,
+          url,
+          finalUrl: currentUrl,
+          reason: 'ssrf_blocked',
+          error: ssrfErr instanceof Error ? ssrfErr.message : String(ssrfErr),
+          durationMs: Date.now() - startTime,
+        };
+      }
+
       const response = await fetch(currentUrl, {
         method: 'GET',
         redirect: 'manual',

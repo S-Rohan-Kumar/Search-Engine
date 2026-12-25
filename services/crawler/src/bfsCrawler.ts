@@ -13,6 +13,7 @@ export interface CrawlOptions {
   maxBytes?: number;
   maxRedirects?: number;
   userAgent?: string;
+  allowPrivateNetwork?: boolean;
 }
 
 export interface CrawledPage {
@@ -104,6 +105,7 @@ export async function runBfsCrawl(options: CrawlOptions): Promise<CrawlReport> {
       userAgent: options.userAgent,
       allowedDomains: options.allowedDomains,
       includeSubdomains,
+      allowPrivateNetwork: options.allowPrivateNetwork,
     });
 
     if (!fetchResult.ok) {

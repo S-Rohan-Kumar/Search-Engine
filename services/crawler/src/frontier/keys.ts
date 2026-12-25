@@ -5,6 +5,7 @@ export interface FrontierKeys {
   retry: string;
   completed: string;
   failed: string;
+  dlq: string;
   domainNextAllowed: string;
   domainInflight: string;
   workers: string;
@@ -21,6 +22,7 @@ export function buildFrontierKeys(prefix = 'frontier'): FrontierKeys {
     retry: `${cleanPrefix}:retry`,
     completed: `${cleanPrefix}:completed`,
     failed: `${cleanPrefix}:failed`,
+    dlq: `${cleanPrefix}:dlq`,
     domainNextAllowed: `${cleanPrefix}:domain:next_allowed`,
     domainInflight: `${cleanPrefix}:domain:inflight`,
     workers: `${cleanPrefix}:workers`,

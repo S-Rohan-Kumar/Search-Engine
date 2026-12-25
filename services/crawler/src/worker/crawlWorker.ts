@@ -3,6 +3,7 @@ import type { CrawledPage } from '../bfsCrawler.js';
 import { extractPageData } from '../extractor.js';
 import { fetchPage, type FetchOptions } from '../fetcher.js';
 import type { FrontierClient, FrontierUrlRecord } from '../frontier/index.js';
+import { RobotsPolicyCache } from '../security/index.js';
 import type { WorkerRegistry, WorkerState } from './workerRegistry.js';
 
 export interface CrawlWorkerOptions {
@@ -16,6 +17,7 @@ export interface CrawlWorkerOptions {
   maxPages?: number;
   allowedDomains?: string[];
   includeSubdomains?: boolean;
+  respectRobotsTxt?: boolean;
   fetchOptions?: Omit<FetchOptions, 'allowedDomains' | 'includeSubdomains'>;
   registry?: WorkerRegistry;
   onPageCrawled?: (page: CrawledPage) => Promise<void> | void;
@@ -45,6 +47,8 @@ export class CrawlWorker {
   private readonly maxPages?: number;
   private readonly allowedDomains?: string[];
   private readonly includeSubdomains: boolean;
+  private readonly respectRobotsTxt: boolean;
+  private readonly robotsCache: RobotsPolicyCache;
   private readonly fetchOptions: Omit<FetchOptions, 'allowedDomains' | 'includeSubdomains'>;
   private readonly registry?: WorkerRegistry;
   private readonly onPageCrawled?: (page: CrawledPage) => Promise<void> | void;
@@ -71,6 +75,8 @@ export class CrawlWorker {
     this.maxPages = options.maxPages;
     this.allowedDomains = options.allowedDomains;
     this.includeSubdomains = options.includeSubdomains ?? false;
+    this.respectRobotsTxt = options.respectRobotsTxt ?? false;
+    this.robotsCache = new RobotsPolicyCache(300000, options.fetchOptions?.userAgent ?? 'CrawlScopeBot');
     this.fetchOptions = options.fetchOptions ?? {};
     this.registry = options.registry;
     this.onPageCrawled = options.onPageCrawled;
@@ -192,6 +198,22 @@ export class CrawlWorker {
     }
 
     try {
+      if (this.respectRobotsTxt) {
+        const allowed = await this.robotsCache.isAllowed(record.url, async (robotsUrl) => {
+          const res = await fetchPage(robotsUrl, {
+            timeoutMs: this.fetchOptions.timeoutMs ?? 5000,
+            maxBytes: 256 * 1024,
+            allowPrivateNetwork: this.fetchOptions.allowPrivateNetwork,
+            lookupFn: this.fetchOptions.lookupFn,
+          });
+          return res.ok ? res.html : null;
+        });
+        if (!allowed) {
+          await this.frontier.markCompleted(record.url, leaseToken);
+          return;
+        }
+      }
+
       const fetchResult = await fetchPage(record.url, {
         ...this.fetchOptions,
         allowedDomains: this.allowedDomains,

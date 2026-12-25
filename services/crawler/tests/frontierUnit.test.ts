@@ -24,6 +24,7 @@ describe('buildFrontierKeys', () => {
       retry: 'frontier:retry',
       completed: 'frontier:completed',
       failed: 'frontier:failed',
+      dlq: 'frontier:dlq',
       domainNextAllowed: 'frontier:domain:next_allowed',
       domainInflight: 'frontier:domain:inflight',
       workers: 'frontier:workers',

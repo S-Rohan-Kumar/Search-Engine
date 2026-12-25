@@ -88,6 +88,35 @@ export interface Logger {
   error: (message: string, meta?: Record<string, unknown>) => void;
 }
 
+export {
+  CounterMetric,
+  GaugeMetric,
+  HistogramMetric,
+  MetricsRegistry,
+  type MetricLabels,
+} from './metrics.js';
+
+const SENSITIVE_KEY_PATTERN = /(password|secret|token|apiKey|authorization|cookie)/i;
+
+export function redactSensitiveFields(
+  meta: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (!meta) {
+    return {};
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(meta)) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) {
+      clean[key] = '[REDACTED]';
+    } else if (typeof val === 'string' && val.includes('://') && val.includes('@')) {
+      clean[key] = val.replace(/:\/\/[^@]+@/, '://[REDACTED]@');
+    } else {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+
 export function createLogger(service: string, minLevel: LogLevel = 'info'): Logger {
   const write = (level: LogLevel, message: string, meta?: Record<string, unknown>) => {
     if (LOG_WEIGHTS[level] < LOG_WEIGHTS[minLevel]) {
@@ -98,7 +127,7 @@ export function createLogger(service: string, minLevel: LogLevel = 'info'): Logg
       level,
       service,
       message,
-      ...(meta ?? {}),
+      ...redactSensitiveFields(meta),
     };
     const line = JSON.stringify(entry);
     if (level === 'error') {

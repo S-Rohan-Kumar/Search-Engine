@@ -112,6 +112,7 @@ describe('runBfsCrawl', () => {
       allowedDomains: ['127.0.0.1'],
       maxDepth: 2,
       maxPages: 20,
+      allowPrivateNetwork: true,
     });
 
     const crawledUrls = report.pages.map((p) => new URL(p.finalUrl).pathname);
@@ -130,6 +131,7 @@ describe('runBfsCrawl', () => {
       allowedDomains: ['127.0.0.1'],
       maxDepth: 5,
       maxPages: 2,
+      allowPrivateNetwork: true,
     });
 
     expect(report.pages).toHaveLength(2);

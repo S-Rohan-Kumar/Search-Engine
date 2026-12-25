@@ -295,5 +295,36 @@ describe('CrawlScope REST API', () => {
     expect(analyticsRes.body.search.latencyPercentiles.p95Ms).toBe(6.4);
     expect(analyticsRes.body.corpus.totalWebsites).toBe(2);
     expect(analyticsRes.body.workers).toHaveLength(1);
+
+    const metricsRes = await request(app).get('/metrics');
+    expect(metricsRes.status).toBe(200);
+    expect(metricsRes.text).toContain('crawlscope_index_live_documents 20');
+    expect(metricsRes.text).toContain('crawlscope_frontier_pending 4');
+  });
+
+  it('enforces admin API key authentication, rate limiting, and security headers', async () => {
+    const deps = createMockDeps();
+    deps.adminApiKey = 'top-secret-admin-key';
+    deps.rateLimit = { windowMs: 60000, maxRequests: 3 };
+    const app = createApp(deps);
+
+    const unauth = await request(app).post('/api/index/compact');
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers['x-content-type-options']).toBe('nosniff');
+    expect(unauth.headers['x-frame-options']).toBe('DENY');
+
+    const wrongKey = await request(app)
+      .post('/api/index/compact')
+      .set('Authorization', 'Bearer wrong-key');
+    expect(wrongKey.status).toBe(401);
+
+    const validKey = await request(app)
+      .post('/api/index/compact')
+      .set('Authorization', 'Bearer top-secret-admin-key');
+    expect(validKey.status).toBe(200);
+
+    const throttled = await request(app).get('/api/search?q=event');
+    expect(throttled.status).toBe(429);
+    expect(throttled.headers['retry-after']).toBeDefined();
   });
 });

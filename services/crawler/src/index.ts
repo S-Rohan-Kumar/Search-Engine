@@ -42,6 +42,7 @@ const worker = new CrawlWorker(frontier, {
   concurrency: workerConcurrency,
   maxDepth,
   allowedDomains: allowedDomains.length > 0 ? allowedDomains : undefined,
+  respectRobotsTxt: process.env.CRAWL_RESPECT_ROBOTS !== 'false',
   leaseRenewIntervalMs: Math.max(1000, Math.floor(leaseDurationMs / 3)),
   registry,
   onPageCrawled: (page) => {

@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 10 — Search API and Product Interface (Completed; API & Web builds and tests verified)
-- **Next Recommended Step:** Phase 11 — Reliability, Observability, and Security (Prometheus metrics, Grafana dashboards, SSRF & DNS-rebinding defenses, robots.txt, rate limiting & auth)
+- **Current Phase:** Phase 11 — Reliability, Observability, and Security (Completed; builds & unit tests verified)
+- **Next Recommended Step:** Phase 12 — Performance Optimization and Deployment (Top-K retrieval, query cache, posting skip pointers, benchmark harness, production Dockerfiles, GitHub Actions CI)
 
 ## Completed Features
 - **Phase 0:**
@@ -69,9 +69,15 @@
   - `search_queries` schema migration, `CrawlJobRepository`, and `AnalyticsRepository` (`packages/database/migrations/002_search_queries.sql`, `src/repositories/crawlJobRepository.ts`, `src/repositories/analyticsRepository.ts`)
   - Full REST API (`apps/api/src/app.ts`, `src/searchClient.ts`, `src/snippet.ts`, `src/index.ts`, `tests/api.test.ts`) for website management, crawl lifecycle, search with highlighted snippets & score explanations, document inspection, index sync/compaction, and analytics
   - React + Vite + Tailwind CSS + Recharts frontend (`apps/web/src/components/SearchView.tsx`, `AdminView.tsx`, `AnalyticsView.tsx`, `src/api.ts`, `tests/api.test.ts`)
+- **Phase 11:**
+  - Prometheus exposition `MetricsRegistry` and log secret redaction (`packages/config/src/metrics.ts`, `packages/config/src/index.ts`, `packages/config/tests/metrics.test.ts`)
+  - Prometheus + Grafana provisioning & overview dashboard (`infrastructure/monitoring/`, `docker-compose.yml` `monitoring` profile)
+  - Dead-letter queue (`{prefix}:dlq`) in Redis frontier Lua scripts (`services/crawler/src/frontier/`)
+  - SSRF IPv4/IPv6/DNS-rebinding protection and `robots.txt` parser + cache (`services/crawler/src/security/ssrf.ts`, `robots.ts`, `fetcher.ts`, `crawlWorker.ts`, `tests/security.test.ts`)
+  - Admin API key authentication, per-IP sliding-window rate limiter, security headers, and `/metrics` endpoint (`apps/api/src/security.ts`, `apps/api/src/app.ts`, `apps/api/tests/api.test.ts`)
 
 ## Pending Phases
-- Phase 11: Reliability, observability, and security
+- Phase 12: Performance optimization and deployment
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++

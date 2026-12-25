@@ -89,6 +89,11 @@ const app = createApp({
   frontier,
   workerRegistry,
   searchClient,
+  adminApiKey: process.env.ADMIN_API_KEY || undefined,
+  rateLimit: {
+    windowMs: Number.parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10),
+    maxRequests: Number.parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '120', 10),
+  },
 });
 
 async function bootstrap() {

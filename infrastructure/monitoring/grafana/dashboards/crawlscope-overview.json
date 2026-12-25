@@ -1,0 +1,66 @@
+{
+  "title": "CrawlScope Search & Crawler Overview",
+  "uid": "crawlscope-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Search Latency (P50 / P95 / P99 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(crawlscope_search_duration_ms_bucket[5m])) by (le))",
+          "legendFormat": "P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(crawlscope_search_duration_ms_bucket[5m])) by (le))",
+          "legendFormat": "P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(crawlscope_search_duration_ms_bucket[5m])) by (le))",
+          "legendFormat": "P99"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Search Request Rate & Zero-Result Queries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(crawlscope_search_requests_total[5m])",
+          "legendFormat": "Queries/sec"
+        },
+        {
+          "expr": "rate(crawlscope_search_zero_results_total[5m])",
+          "legendFormat": "Zero-Result/sec"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Frontier Queue Depth",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "crawlscope_frontier_pending", "legendFormat": "Pending" },
+        { "expr": "crawlscope_frontier_processing", "legendFormat": "Processing" },
+        { "expr": "crawlscope_frontier_dlq", "legendFormat": "DLQ" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Active Index Segments & Live Docs",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "crawlscope_index_live_documents", "legendFormat": "Live Docs" },
+        { "expr": "crawlscope_index_segments", "legendFormat": "Segments" }
+      ]
+    }
+  ]
+}

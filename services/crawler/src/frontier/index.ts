@@ -2,6 +2,7 @@ export { buildFrontierKeys, type FrontierKeys } from './keys.js';
 export { computeBackoffMs, computePriorityScore, extractDomain } from './policy.js';
 export {
   RedisUrlFrontier,
+  type DeadLetterEntry,
   type DiscoverOutcome,
   type DiscoverResult,
   type DiscoverUrlInput,

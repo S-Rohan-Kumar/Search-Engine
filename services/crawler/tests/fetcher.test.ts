@@ -92,7 +92,7 @@ afterAll(async () => {
 
 describe('fetchPage', () => {
   it('fetches an HTML page successfully', async () => {
-    const result = await fetchPage(`${baseUrl}/ok`);
+    const result = await fetchPage(`${baseUrl}/ok`, { allowPrivateNetwork: true });
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.status).toBe(200);
@@ -104,6 +104,7 @@ describe('fetchPage', () => {
   it('follows same-domain redirects and updates finalUrl', async () => {
     const result = await fetchPage(`${baseUrl}/redirect-local`, {
       allowedDomains: ['127.0.0.1'],
+      allowPrivateNetwork: true,
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -114,6 +115,7 @@ describe('fetchPage', () => {
   it('blocks redirects to disallowed external domains', async () => {
     const result = await fetchPage(`${baseUrl}/redirect-external`, {
       allowedDomains: ['127.0.0.1'],
+      allowPrivateNetwork: true,
     });
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -122,7 +124,7 @@ describe('fetchPage', () => {
   });
 
   it('detects redirect loops', async () => {
-    const result = await fetchPage(`${baseUrl}/redirect-loop`);
+    const result = await fetchPage(`${baseUrl}/redirect-loop`, { allowPrivateNetwork: true });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('too_many_redirects');
@@ -130,7 +132,7 @@ describe('fetchPage', () => {
   });
 
   it('reports HTTP errors like 404', async () => {
-    const result = await fetchPage(`${baseUrl}/not-found`);
+    const result = await fetchPage(`${baseUrl}/not-found`, { allowPrivateNetwork: true });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('http_error');
@@ -139,7 +141,7 @@ describe('fetchPage', () => {
   });
 
   it('rejects non-HTML content types', async () => {
-    const result = await fetchPage(`${baseUrl}/json`);
+    const result = await fetchPage(`${baseUrl}/json`, { allowPrivateNetwork: true });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('unsupported_content_type');
@@ -147,13 +149,19 @@ describe('fetchPage', () => {
   });
 
   it('enforces maxBytes on declared Content-Length and chunked streams', async () => {
-    const declared = await fetchPage(`${baseUrl}/large-header`, { maxBytes: 1024 });
+    const declared = await fetchPage(`${baseUrl}/large-header`, {
+      maxBytes: 1024,
+      allowPrivateNetwork: true,
+    });
     expect(declared.ok).toBe(false);
     if (!declared.ok) {
       expect(declared.reason).toBe('response_too_large');
     }
 
-    const chunked = await fetchPage(`${baseUrl}/large-chunked`, { maxBytes: 1024 });
+    const chunked = await fetchPage(`${baseUrl}/large-chunked`, {
+      maxBytes: 1024,
+      allowPrivateNetwork: true,
+    });
     expect(chunked.ok).toBe(false);
     if (!chunked.ok) {
       expect(chunked.reason).toBe('response_too_large');
@@ -161,7 +169,10 @@ describe('fetchPage', () => {
   });
 
   it('aborts requests exceeding timeoutMs', async () => {
-    const result = await fetchPage(`${baseUrl}/slow`, { timeoutMs: 50 });
+    const result = await fetchPage(`${baseUrl}/slow`, {
+      timeoutMs: 50,
+      allowPrivateNetwork: true,
+    });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toBe('timeout');

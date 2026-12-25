@@ -1,5 +1,6 @@
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
+import { MetricsRegistry } from '@crawlscope/config';
 import type {
   AnalyticsRepository,
   CrawlJobRepository,
@@ -10,6 +11,12 @@ import type { FrontierStats, DiscoverUrlInput, DiscoverResult } from '@crawlscop
 import type { WorkerStatusRecord } from '@crawlscope/crawler/worker';
 import type { HealthStatus } from '@crawlscope/shared-types';
 import type { SearchEngineClient } from './searchClient.js';
+import {
+  createAdminAuthMiddleware,
+  createRateLimiter,
+  securityHeaders,
+  type RateLimitOptions,
+} from './security.js';
 import { buildHighlightedSnippet } from './snippet.js';
 
 export interface FrontierAdminClient {
@@ -30,6 +37,9 @@ export interface ApiDependencies {
   frontier: FrontierAdminClient;
   workerRegistry: WorkerRegistryReader;
   searchClient: SearchEngineClient;
+  adminApiKey?: string;
+  rateLimit?: RateLimitOptions;
+  metrics?: MetricsRegistry;
 }
 
 function parsePositiveInt(raw: unknown, fallback: number, max?: number): number {
@@ -67,8 +77,67 @@ function parseRankingMode(raw: unknown): 'doc_id' | 'tf_idf' | 'bm25' | 'bm25_co
 
 export function createApp(deps: ApiDependencies): Express {
   const app = express();
+  app.disable('x-powered-by');
+  app.use(securityHeaders);
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
+
+  const metrics = deps.metrics ?? new MetricsRegistry();
+  const searchRequests = metrics.counter(
+    'crawlscope_search_requests_total',
+    'Total search API queries'
+  );
+  const searchZeroResults = metrics.counter(
+    'crawlscope_search_zero_results_total',
+    'Total zero-result search queries'
+  );
+  const searchDurationMs = metrics.histogram(
+    'crawlscope_search_duration_ms',
+    'Search API latency in milliseconds'
+  );
+  const frontierPendingGauge = metrics.gauge(
+    'crawlscope_frontier_pending',
+    'Pending URLs in frontier'
+  );
+  const frontierProcessingGauge = metrics.gauge(
+    'crawlscope_frontier_processing',
+    'In-flight URLs in frontier'
+  );
+  const frontierDlqGauge = metrics.gauge(
+    'crawlscope_frontier_dlq',
+    'Dead-letter queue URLs in frontier'
+  );
+  const indexDocsGauge = metrics.gauge(
+    'crawlscope_index_live_documents',
+    'Live indexed documents in C++ search engine'
+  );
+  const indexSegmentsGauge = metrics.gauge(
+    'crawlscope_index_segments',
+    'Active segments in C++ search engine'
+  );
+
+  const adminAuth = createAdminAuthMiddleware(deps.adminApiKey);
+  if (deps.rateLimit) {
+    app.use('/api', createRateLimiter(deps.rateLimit));
+  }
+
+  app.get('/metrics', async (_req: Request, res: Response) => {
+    const [frontierStats, indexStats] = await Promise.all([
+      deps.frontier.getStats().catch(() => null),
+      deps.searchClient.getStats().catch(() => null),
+    ]);
+    if (frontierStats) {
+      frontierPendingGauge.set(frontierStats.pending);
+      frontierProcessingGauge.set(frontierStats.processing);
+      frontierDlqGauge.set(frontierStats.dlq ?? 0);
+    }
+    if (indexStats) {
+      indexDocsGauge.set(indexStats.liveDocuments);
+      indexSegmentsGauge.set(indexStats.segmentCount);
+    }
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    return res.send(metrics.renderPrometheus());
+  });
 
   app.get('/', (_req: Request, res: Response) => {
     res.json({
@@ -76,6 +145,7 @@ export function createApp(deps: ApiDependencies): Express {
       version: '0.1.0',
       endpoints: {
         health: '/health',
+        metrics: '/metrics',
         websites: '/api/websites',
         crawls: '/api/crawls',
         search: '/api/search',
@@ -92,7 +162,7 @@ export function createApp(deps: ApiDependencies): Express {
     return res.status(httpStatus).json(health);
   });
 
-  app.post('/api/websites', async (req: Request, res: Response) => {
+  app.post('/api/websites', adminAuth, async (req: Request, res: Response) => {
     try {
       const {
         name,
@@ -167,7 +237,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.patch('/api/websites/:id', async (req: Request, res: Response) => {
+  app.patch('/api/websites/:id', adminAuth, async (req: Request, res: Response) => {
     try {
       const updated = await deps.websiteRepo.update(String(req.params.id), req.body ?? {});
       if (!updated) {
@@ -181,7 +251,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.delete('/api/websites/:id', async (req: Request, res: Response) => {
+  app.delete('/api/websites/:id', adminAuth, async (req: Request, res: Response) => {
     try {
       const removed = await deps.websiteRepo.remove(String(req.params.id));
       if (!removed) {
@@ -195,7 +265,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/crawls', async (req: Request, res: Response) => {
+  app.post('/api/crawls', adminAuth, async (req: Request, res: Response) => {
     try {
       const websiteId = req.body?.websiteId;
       if (typeof websiteId !== 'string' || !websiteId.trim()) {
@@ -256,7 +326,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/crawls/:id/pause', async (req: Request, res: Response) => {
+  app.post('/api/crawls/:id/pause', adminAuth, async (req: Request, res: Response) => {
     try {
       const updated = await deps.crawlJobRepo.updateStatus(String(req.params.id), 'PAUSED');
       if (!updated) {
@@ -270,7 +340,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/crawls/:id/resume', async (req: Request, res: Response) => {
+  app.post('/api/crawls/:id/resume', adminAuth, async (req: Request, res: Response) => {
     try {
       const updated = await deps.crawlJobRepo.updateStatus(String(req.params.id), 'RUNNING');
       if (!updated) {
@@ -284,7 +354,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/crawls/:id/cancel', async (req: Request, res: Response) => {
+  app.post('/api/crawls/:id/cancel', adminAuth, async (req: Request, res: Response) => {
     try {
       const updated = await deps.crawlJobRepo.updateStatus(String(req.params.id), 'CANCELLED');
       if (!updated) {
@@ -350,6 +420,12 @@ export function createApp(deps: ApiDependencies): Express {
       }
 
       const tookMs = Number((performance.now() - startTime).toFixed(2));
+      searchRequests.inc(1, { mode: rankingMode });
+      searchDurationMs.observe(tookMs, { mode: rankingMode });
+      if (engineOut.totalResults === 0) {
+        searchZeroResults.inc(1);
+      }
+
       const results = engineOut.hits.map((hit, idx) => {
         const dbRow = snippetMap.get(hit.documentId);
         const rawSource = dbRow?.content || dbRow?.description || hit.title || hit.url;
@@ -422,7 +498,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/index/sync', async (req: Request, res: Response) => {
+  app.post('/api/index/sync', adminAuth, async (req: Request, res: Response) => {
     try {
       const batchSize = parsePositiveInt(
         req.body?.limit ? String(req.body.limit) : undefined,
@@ -465,7 +541,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.post('/api/index/compact', async (_req: Request, res: Response) => {
+  app.post('/api/index/compact', adminAuth, async (_req: Request, res: Response) => {
     try {
       const result = await deps.searchClient.compact();
       return res.json(result);
@@ -476,7 +552,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.get('/api/frontier/stats', async (_req: Request, res: Response) => {
+  app.get('/api/frontier/stats', adminAuth, async (_req: Request, res: Response) => {
     try {
       const [frontier, workers] = await Promise.all([
         deps.frontier.getStats(),
@@ -490,7 +566,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.get('/api/workers', async (_req: Request, res: Response) => {
+  app.get('/api/workers', adminAuth, async (_req: Request, res: Response) => {
     try {
       const workers = await deps.workerRegistry.listWorkers();
       return res.json({ workers });
@@ -501,7 +577,7 @@ export function createApp(deps: ApiDependencies): Express {
     }
   });
 
-  app.get('/api/analytics', async (_req: Request, res: Response) => {
+  app.get('/api/analytics', adminAuth, async (_req: Request, res: Response) => {
     try {
       const [corpus, search, indexStats, frontier, workers] = await Promise.all([
         deps.analyticsRepo.getCorpusAnalytics().catch(() => null),

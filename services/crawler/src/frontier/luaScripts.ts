@@ -194,8 +194,9 @@ export const FAIL_URL_LUA = `
 local processingKey = KEYS[1]
 local retryKey = KEYS[2]
 local failedKey = KEYS[3]
-local domainInflightKey = KEYS[4]
-local metaKey = KEYS[5]
+local dlqKey = KEYS[4]
+local domainInflightKey = KEYS[5]
+local metaKey = KEYS[6]
 
 local url = ARGV[1]
 local leaseToken = ARGV[2]
@@ -235,6 +236,13 @@ if meta.retryCount <= meta.maxRetries then
 else
   meta.status = 'FAILED'
   redis.call('SADD', failedKey, url)
+  redis.call('HSET', dlqKey, url, cjson.encode({
+    url = url,
+    domain = meta.domain,
+    retryCount = meta.retryCount,
+    lastError = errorMsg,
+    failedAt = nowMs
+  }))
   redis.call('HSET', metaKey, url, cjson.encode(meta))
   return 'FAILED'
 end
@@ -244,9 +252,10 @@ export const RECOVER_EXPIRED_LEASES_LUA = `
 local processingKey = KEYS[1]
 local pendingKey = KEYS[2]
 local failedKey = KEYS[3]
-local domainInflightKey = KEYS[4]
-local metaKey = KEYS[5]
-local seqKey = KEYS[6]
+local dlqKey = KEYS[4]
+local domainInflightKey = KEYS[5]
+local metaKey = KEYS[6]
+local seqKey = KEYS[7]
 
 local nowMs = tonumber(ARGV[1])
 local limit = tonumber(ARGV[2])
@@ -281,6 +290,13 @@ for _, url in ipairs(expired) do
     else
       meta.status = 'FAILED'
       redis.call('SADD', failedKey, url)
+      redis.call('HSET', dlqKey, url, cjson.encode({
+        url = url,
+        domain = meta.domain,
+        retryCount = meta.retryCount,
+        lastError = 'Lease expired',
+        failedAt = nowMs
+      }))
       redis.call('HSET', metaKey, url, cjson.encode(meta))
       table.insert(results, { url = url, status = 'FAILED', retryCount = meta.retryCount })
     end
