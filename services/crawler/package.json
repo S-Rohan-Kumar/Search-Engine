@@ -5,17 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "worker": "tsx src/index.ts",
     "crawl": "tsx src/crawlCli.ts",
     "frontier": "tsx src/frontierCli.ts",
     "build": "tsc -b",
-    "test": "vitest run --exclude tests/frontier.integration.test.ts",
-    "test:integration": "vitest run tests/frontier.integration.test.ts",
+    "test": "vitest run --exclude \"tests/*.integration.test.ts\"",
+    "test:integration": "vitest run tests/frontier.integration.test.ts tests/worker.integration.test.ts",
     "start": "node dist/index.js",
     "clean": "rimraf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
     "@crawlscope/config": "*",
     "@crawlscope/shared-types": "*",
+    "bullmq": "^5.34.0",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.7",
     "ioredis": "^5.4.2"

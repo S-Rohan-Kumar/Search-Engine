@@ -25,6 +25,8 @@ describe('buildFrontierKeys', () => {
       completed: 'frontier:completed',
       failed: 'frontier:failed',
       domainNextAllowed: 'frontier:domain:next_allowed',
+      domainInflight: 'frontier:domain:inflight',
+      workers: 'frontier:workers',
       meta: 'frontier:meta',
       seq: 'frontier:seq',
     });

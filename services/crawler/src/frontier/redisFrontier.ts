@@ -58,6 +58,7 @@ export interface FrontierOptions {
   prefix?: string;
   leaseDurationMs?: number;
   domainDelayMs?: number;
+  maxConcurrencyPerDomain?: number;
   defaultMaxRetries?: number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
@@ -81,6 +82,21 @@ export interface RecoveredLease {
 
 export type FailOutcome = 'RETRY_WAIT' | 'FAILED' | 'STALE_LEASE' | 'NOT_FOUND';
 
+export interface FrontierClient {
+  discover(input: DiscoverUrlInput, nowMs?: number): Promise<DiscoverResult>;
+  claimNext(workerId: string, nowMs?: number): Promise<FrontierUrlRecord | null>;
+  renewLease(url: string, leaseToken: string, nowMs?: number): Promise<boolean>;
+  markCompleted(url: string, leaseToken: string, nowMs?: number): Promise<boolean>;
+  markFailed(
+    url: string,
+    leaseToken: string,
+    error: string,
+    nowMs?: number
+  ): Promise<FailOutcome>;
+  recoverExpiredLeases(nowMs?: number, limit?: number): Promise<RecoveredLease[]>;
+  getStats(): Promise<FrontierStats>;
+}
+
 type FrontierRedisClient = Redis & {
   frontierDiscover: (...args: Array<string | number>) => Promise<string>;
   frontierClaim: (...args: Array<string | number>) => Promise<string | null>;
@@ -90,11 +106,12 @@ type FrontierRedisClient = Redis & {
   frontierRecover: (...args: Array<string | number>) => Promise<string>;
 };
 
-export class RedisUrlFrontier {
+export class RedisUrlFrontier implements FrontierClient {
   private readonly redis: FrontierRedisClient;
   private readonly keys: FrontierKeys;
   private readonly leaseDurationMs: number;
   private readonly domainDelayMs: number;
+  private readonly maxConcurrencyPerDomain: number;
   private readonly defaultMaxRetries: number;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
@@ -104,48 +121,37 @@ export class RedisUrlFrontier {
     this.keys = buildFrontierKeys(options.prefix);
     this.leaseDurationMs = options.leaseDurationMs ?? 30000;
     this.domainDelayMs = options.domainDelayMs ?? 1000;
+    this.maxConcurrencyPerDomain = options.maxConcurrencyPerDomain ?? 0;
     this.defaultMaxRetries = options.defaultMaxRetries ?? 3;
     this.baseBackoffMs = options.baseBackoffMs ?? 1000;
     this.maxBackoffMs = options.maxBackoffMs ?? 60000;
     this.jitterRatio = options.jitterRatio ?? 0.2;
 
     const client = redis as FrontierRedisClient;
-    if (typeof client.frontierDiscover !== 'function') {
-      client.defineCommand('frontierDiscover', {
-        numberOfKeys: 4,
-        lua: DISCOVER_URL_LUA,
-      });
-    }
-    if (typeof client.frontierClaim !== 'function') {
-      client.defineCommand('frontierClaim', {
-        numberOfKeys: 6,
-        lua: CLAIM_NEXT_URL_LUA,
-      });
-    }
-    if (typeof client.frontierRenew !== 'function') {
-      client.defineCommand('frontierRenew', {
-        numberOfKeys: 2,
-        lua: RENEW_LEASE_LUA,
-      });
-    }
-    if (typeof client.frontierComplete !== 'function') {
-      client.defineCommand('frontierComplete', {
-        numberOfKeys: 3,
-        lua: COMPLETE_URL_LUA,
-      });
-    }
-    if (typeof client.frontierFail !== 'function') {
-      client.defineCommand('frontierFail', {
-        numberOfKeys: 4,
-        lua: FAIL_URL_LUA,
-      });
-    }
-    if (typeof client.frontierRecover !== 'function') {
-      client.defineCommand('frontierRecover', {
-        numberOfKeys: 5,
-        lua: RECOVER_EXPIRED_LEASES_LUA,
-      });
-    }
+    client.defineCommand('frontierDiscover', {
+      numberOfKeys: 4,
+      lua: DISCOVER_URL_LUA,
+    });
+    client.defineCommand('frontierClaim', {
+      numberOfKeys: 7,
+      lua: CLAIM_NEXT_URL_LUA,
+    });
+    client.defineCommand('frontierRenew', {
+      numberOfKeys: 2,
+      lua: RENEW_LEASE_LUA,
+    });
+    client.defineCommand('frontierComplete', {
+      numberOfKeys: 4,
+      lua: COMPLETE_URL_LUA,
+    });
+    client.defineCommand('frontierFail', {
+      numberOfKeys: 5,
+      lua: FAIL_URL_LUA,
+    });
+    client.defineCommand('frontierRecover', {
+      numberOfKeys: 6,
+      lua: RECOVER_EXPIRED_LEASES_LUA,
+    });
 
     this.redis = client;
   }
@@ -208,13 +214,15 @@ export class RedisUrlFrontier {
       this.keys.processing,
       this.keys.retry,
       this.keys.domainNextAllowed,
+      this.keys.domainInflight,
       this.keys.meta,
       this.keys.seq,
       workerId,
       leaseToken,
       nowMs,
       this.leaseDurationMs,
-      this.domainDelayMs
+      this.domainDelayMs,
+      this.maxConcurrencyPerDomain
     );
 
     if (!raw) {
@@ -240,6 +248,7 @@ export class RedisUrlFrontier {
     const result = await this.redis.frontierComplete(
       this.keys.processing,
       this.keys.completed,
+      this.keys.domainInflight,
       this.keys.meta,
       url,
       leaseToken,
@@ -267,6 +276,7 @@ export class RedisUrlFrontier {
       this.keys.processing,
       this.keys.retry,
       this.keys.failed,
+      this.keys.domainInflight,
       this.keys.meta,
       url,
       leaseToken,
@@ -283,6 +293,7 @@ export class RedisUrlFrontier {
       this.keys.processing,
       this.keys.pending,
       this.keys.failed,
+      this.keys.domainInflight,
       this.keys.meta,
       this.keys.seq,
       nowMs,
@@ -299,6 +310,11 @@ export class RedisUrlFrontier {
       return null;
     }
     return JSON.parse(raw) as FrontierUrlRecord;
+  }
+
+  async getDomainInflight(domain: string): Promise<number> {
+    const val = await this.redis.hget(this.keys.domainInflight, domain.toLowerCase());
+    return val ? Number.parseInt(val, 10) : 0;
   }
 
   async getStats(): Promise<FrontierStats> {
@@ -323,6 +339,8 @@ export class RedisUrlFrontier {
       this.keys.completed,
       this.keys.failed,
       this.keys.domainNextAllowed,
+      this.keys.domainInflight,
+      this.keys.workers,
       this.keys.meta,
       this.keys.seq
     );

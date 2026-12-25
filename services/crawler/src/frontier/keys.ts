@@ -6,6 +6,8 @@ export interface FrontierKeys {
   completed: string;
   failed: string;
   domainNextAllowed: string;
+  domainInflight: string;
+  workers: string;
   meta: string;
   seq: string;
 }
@@ -20,6 +22,8 @@ export function buildFrontierKeys(prefix = 'frontier'): FrontierKeys {
     completed: `${cleanPrefix}:completed`,
     failed: `${cleanPrefix}:failed`,
     domainNextAllowed: `${cleanPrefix}:domain:next_allowed`,
+    domainInflight: `${cleanPrefix}:domain:inflight`,
+    workers: `${cleanPrefix}:workers`,
     meta: `${cleanPrefix}:meta`,
     seq: `${cleanPrefix}:seq`,
   };

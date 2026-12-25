@@ -47,14 +47,16 @@ local pendingKey = KEYS[1]
 local processingKey = KEYS[2]
 local retryKey = KEYS[3]
 local domainKey = KEYS[4]
-local metaKey = KEYS[5]
-local seqKey = KEYS[6]
+local domainInflightKey = KEYS[5]
+local metaKey = KEYS[6]
+local seqKey = KEYS[7]
 
 local workerId = ARGV[1]
 local leaseToken = ARGV[2]
 local nowMs = tonumber(ARGV[3])
 local leaseDurationMs = tonumber(ARGV[4])
 local domainDelayMs = tonumber(ARGV[5])
+local maxConcurrencyPerDomain = tonumber(ARGV[6])
 
 local readyRetries = redis.call('ZRANGEBYSCORE', retryKey, '-inf', nowMs, 'LIMIT', 0, 100)
 for _, retryUrl in ipairs(readyRetries) do
@@ -86,10 +88,15 @@ while offset < maxScan do
     if rawMeta then
       local meta = cjson.decode(rawMeta)
       local nextAllowed = redis.call('ZSCORE', domainKey, meta.domain)
-      if not nextAllowed or tonumber(nextAllowed) <= nowMs then
+      local delayOk = not nextAllowed or tonumber(nextAllowed) <= nowMs
+      local currentInflight = tonumber(redis.call('HGET', domainInflightKey, meta.domain) or '0')
+      local concurrencyOk = maxConcurrencyPerDomain <= 0 or currentInflight < maxConcurrencyPerDomain
+
+      if delayOk and concurrencyOk then
         local leaseExpiresAt = nowMs + leaseDurationMs
         redis.call('ZREM', pendingKey, url)
         redis.call('ZADD', processingKey, leaseExpiresAt, url)
+        redis.call('HINCRBY', domainInflightKey, meta.domain, 1)
         if domainDelayMs > 0 then
           redis.call('ZADD', domainKey, nowMs + domainDelayMs, meta.domain)
         end
@@ -148,7 +155,8 @@ return 1
 export const COMPLETE_URL_LUA = `
 local processingKey = KEYS[1]
 local completedKey = KEYS[2]
-local metaKey = KEYS[3]
+local domainInflightKey = KEYS[3]
+local metaKey = KEYS[4]
 
 local url = ARGV[1]
 local leaseToken = ARGV[2]
@@ -167,6 +175,11 @@ end
 redis.call('ZREM', processingKey, url)
 redis.call('SADD', completedKey, url)
 
+local remaining = redis.call('HINCRBY', domainInflightKey, meta.domain, -1)
+if remaining <= 0 then
+  redis.call('HDEL', domainInflightKey, meta.domain)
+end
+
 meta.status = 'COMPLETED'
 meta.workerId = cjson.null
 meta.leaseToken = cjson.null
@@ -181,7 +194,8 @@ export const FAIL_URL_LUA = `
 local processingKey = KEYS[1]
 local retryKey = KEYS[2]
 local failedKey = KEYS[3]
-local metaKey = KEYS[4]
+local domainInflightKey = KEYS[4]
+local metaKey = KEYS[5]
 
 local url = ARGV[1]
 local leaseToken = ARGV[2]
@@ -200,6 +214,11 @@ if meta.status ~= 'PROCESSING' or meta.leaseToken ~= leaseToken then
 end
 
 redis.call('ZREM', processingKey, url)
+
+local remaining = redis.call('HINCRBY', domainInflightKey, meta.domain, -1)
+if remaining <= 0 then
+  redis.call('HDEL', domainInflightKey, meta.domain)
+end
 
 meta.retryCount = meta.retryCount + 1
 meta.lastError = errorMsg
@@ -225,8 +244,9 @@ export const RECOVER_EXPIRED_LEASES_LUA = `
 local processingKey = KEYS[1]
 local pendingKey = KEYS[2]
 local failedKey = KEYS[3]
-local metaKey = KEYS[4]
-local seqKey = KEYS[5]
+local domainInflightKey = KEYS[4]
+local metaKey = KEYS[5]
+local seqKey = KEYS[6]
 
 local nowMs = tonumber(ARGV[1])
 local limit = tonumber(ARGV[2])
@@ -239,6 +259,11 @@ for _, url in ipairs(expired) do
   local rawMeta = redis.call('HGET', metaKey, url)
   if rawMeta then
     local meta = cjson.decode(rawMeta)
+    local remaining = redis.call('HINCRBY', domainInflightKey, meta.domain, -1)
+    if remaining <= 0 then
+      redis.call('HDEL', domainInflightKey, meta.domain)
+    end
+
     meta.retryCount = meta.retryCount + 1
     meta.lastError = 'Lease expired'
     meta.workerId = cjson.null

@@ -16,6 +16,8 @@ All keys are scoped under a configurable prefix (default: `frontier`).
 | `{prefix}:completed` | `SET` | `normalizedUrl` | — | Successfully crawled URLs |
 | `{prefix}:failed` | `SET` | `normalizedUrl` | — | Permanently failed URLs after retry exhaustion |
 | `{prefix}:domain:next_allowed` | `ZSET` | `hostname` | `nextAllowedAtMs` | Earliest timestamp the domain may be crawled next |
+| `{prefix}:domain:inflight` | `HASH` | `hostname` | integer count | Active in-flight claims per domain for distributed concurrency limits |
+| `{prefix}:workers` | `HASH` | `workerId` | JSON `WorkerStatusRecord` | Worker registration, active task count, and heartbeat timestamps |
 | `{prefix}:meta` | `HASH` | `normalizedUrl` | JSON `FrontierUrlRecord` | Per-URL state, depth, priority, retry counts, fencing lease token, errors |
 | `{prefix}:seq` | `STRING` | — | monotonic integer | Global sequence counter for deterministic FIFO ordering within equal priority |
 

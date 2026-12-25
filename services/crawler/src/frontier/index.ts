@@ -6,6 +6,7 @@ export {
   type DiscoverResult,
   type DiscoverUrlInput,
   type FailOutcome,
+  type FrontierClient,
   type FrontierOptions,
   type FrontierStats,
   type FrontierStatus,

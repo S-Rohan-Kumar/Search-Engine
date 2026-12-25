@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 2 — Persistent URL Frontier (Implemented; unit tests verified, Redis integration tests ready)
-- **Next Recommended Step:** Run Phase 2 Redis integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/crawler test:integration`), then proceed to Phase 3 — Concurrent Crawler Workers
+- **Current Phase:** Phase 3 — Concurrent Crawler Workers (Implemented; unit tests verified, Redis/BullMQ integration tests ready)
+- **Next Recommended Step:** Run Redis/BullMQ integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/crawler test:integration`), then proceed to Phase 4 — HTML Extraction and Document Processing
 
 ## Completed Features
 - **Phase 0:**
@@ -27,9 +27,15 @@
   - Atomic Redis Lua scripts for discovery, claiming with domain scheduling, lease renewal, completion, failure backoff, and expired-lease recovery (`services/crawler/src/frontier/luaScripts.ts`)
   - `RedisUrlFrontier` client and CLI (`services/crawler/src/frontier/redisFrontier.ts`, `services/crawler/src/frontierCli.ts`)
   - Unit tests (`services/crawler/tests/frontierUnit.test.ts`) and Redis integration tests (`services/crawler/tests/frontier.integration.test.ts`)
+- **Phase 3:**
+  - Distributed per-domain in-flight concurrency tracking in Redis Lua scripts (`{prefix}:domain:inflight`)
+  - `CrawlWorker` concurrent worker pool with lease renewal, expired-lease recovery, depth/page bounds, and graceful in-flight draining (`services/crawler/src/worker/crawlWorker.ts`)
+  - `WorkerRegistry` heartbeat tracking (`services/crawler/src/worker/workerRegistry.ts`)
+  - BullMQ `CrawlJobQueue` for `SEED_CRAWL` and `RECOVER_LEASES` orchestration jobs (`services/crawler/src/worker/crawlQueue.ts`)
+  - Worker service entrypoint (`services/crawler/src/index.ts`) and unit/integration tests (`services/crawler/tests/workerUnit.test.ts`, `services/crawler/tests/worker.integration.test.ts`)
 
 ## Pending Phases
-- Phase 3: Concurrent crawler workers
+- Phase 4: HTML extraction and document processing
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++
