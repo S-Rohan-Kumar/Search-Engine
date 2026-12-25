@@ -128,6 +128,7 @@ TEST(QueryEngineTest, AppliesDomainAndDateFiltersAndPagination) {
     crawlscope::QueryOptions page_opts;
     page_opts.offset = 1;
     page_opts.limit = 2;
+    page_opts.ranking_mode = crawlscope::RankingMode::DOC_ID;
     auto paged = engine.search("loop", page_opts);
     EXPECT_EQ(paged.total_hits, 4U);
     ASSERT_EQ(paged.hits.size(), 2U);

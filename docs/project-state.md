@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 7 — Query Processing and Retrieval (Completed; GoogleTest suite verified)
-- **Next Recommended Step:** Phase 8 — Ranking Engine (TF-IDF, BM25, Title/Heading signals, PageRank, NDCG@10 evaluation)
+- **Current Phase:** Phase 8 — Ranking Engine: TF-IDF, BM25, and PageRank (Completed; GoogleTest suite verified)
+- **Next Recommended Step:** Phase 9 — Advanced Index Architecture (Immutable segments, manifest versioning, compaction, tombstones, reader lifetime)
 
 ## Completed Features
 - **Phase 0:**
@@ -54,9 +54,15 @@
   - Recursive-descent Boolean & phrase query AST parser supporting `AND`, `OR`, `NOT`, `-`, `()`, `"phrase"`, `site:`, and `domain:` (`services/search-engine/include/crawlscope/query_parser.hpp`, `src/query_parser.cpp`)
   - Posting-list retrieval engine with $O(|A| + |B|)$ sorted intersection/union/difference, positional phrase matching, domain/date filters, and pagination (`services/search-engine/include/crawlscope/query_engine.hpp`, `src/query_engine.cpp`)
   - GoogleTest suite for Boolean queries, phrases, exclusions, filters, pagination, and malformed queries (`services/search-engine/tests/test_query_engine.cpp`)
+- **Phase 8:**
+  - Separate `title` and `headings` field indexing in `InvertedIndex` and `.csidx` format v3 (`services/search-engine/include/crawlscope/inverted_index.hpp`, `src/inverted_index.cpp`)
+  - `Ranker` implementing TF-IDF, BM25 ($k_1=1.2, b=0.75$), multi-field weighted BM25, deterministic tie-breaking, and `ScoreExplanation` (`services/search-engine/include/crawlscope/ranking.hpp`, `src/ranking.cpp`)
+  - `LinkGraph` & `PageRankCalculator` with dangling-node probability redistribution and L1 convergence check (`services/search-engine/include/crawlscope/pagerank.hpp`, `src/pagerank.cpp`)
+  - `RelevanceEvaluator` with `precision@k`, `recall@k`, `DCG@k`, `NDCG@10`, and multi-query summary (`services/search-engine/include/crawlscope/evaluation.hpp`, `src/evaluation.cpp`)
+  - GoogleTest ranking, PageRank, and evaluation suite (`services/search-engine/tests/test_ranking.cpp`)
 
 ## Pending Phases
-- Phase 8: Ranking engine (TF-IDF, BM25, PageRank)
+- Phase 9: Advanced index architecture (segments and compaction)
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++

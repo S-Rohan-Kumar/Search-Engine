@@ -38,6 +38,28 @@ const Posting* find_posting_for_doc(const std::vector<Posting>& postings, uint64
     return nullptr;
 }
 
+void collect_positive_terms(const QueryNode& node, std::vector<std::string>& out) {
+    switch (node.type) {
+        case QueryNodeType::TERM:
+        case QueryNodeType::PHRASE:
+            out.push_back(node.value);
+            break;
+        case QueryNodeType::AND:
+        case QueryNodeType::OR:
+            if (node.left) {
+                collect_positive_terms(*node.left, out);
+            }
+            if (node.right) {
+                collect_positive_terms(*node.right, out);
+            }
+            break;
+        case QueryNodeType::NOT:
+        case QueryNodeType::DOMAIN_FILTER:
+        case QueryNodeType::EMPTY:
+            break;
+    }
+}
+
 }
 
 QueryEngine::QueryEngine(const InvertedIndex& index) : index_(index) {}
@@ -342,24 +364,39 @@ SearchResponse QueryEngine::search(std::string_view query, const QueryOptions& o
         candidates = std::move(filtered);
     }
 
-    response.total_hits = candidates.size();
+    std::vector<std::string> positive_terms;
+    collect_positive_terms(*ast, positive_terms);
+
+    auto ranked = Ranker::rank(
+        index_,
+        positive_terms,
+        candidates,
+        options.ranking_mode,
+        options.ranking_config,
+        options.pagerank_scores
+    );
+
+    response.total_hits = ranked.size();
     response.matching_doc_ids = std::move(candidates);
 
-    if (options.offset < response.matching_doc_ids.size() && options.limit > 0) {
-        std::size_t end = std::min(
-            response.matching_doc_ids.size(),
-            options.offset + options.limit
-        );
+    if (options.offset < ranked.size() && options.limit > 0) {
+        std::size_t end = std::min(ranked.size(), options.offset + options.limit);
         response.hits.reserve(end - options.offset);
         for (std::size_t i = options.offset; i < end; ++i) {
-            const auto* meta = index_.get_document(response.matching_doc_ids[i]);
+            const auto& r = ranked[i];
+            const auto* meta = index_.get_document(r.doc_id);
             if (meta) {
-                response.hits.push_back(SearchHit{
+                SearchHit hit{
                     .doc_id = meta->doc_id,
                     .url = meta->url,
                     .title = meta->title,
-                    .fetched_at = meta->fetched_at
-                });
+                    .fetched_at = meta->fetched_at,
+                    .score = r.score,
+                    .explanation = options.include_explanation
+                        ? std::optional<ScoreExplanation>(r.explanation)
+                        : std::nullopt
+                };
+                response.hits.push_back(std::move(hit));
             }
         }
     }

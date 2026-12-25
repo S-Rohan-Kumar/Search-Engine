@@ -2,10 +2,12 @@
 
 #include "crawlscope/inverted_index.hpp"
 #include "crawlscope/query_parser.hpp"
+#include "crawlscope/ranking.hpp"
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace crawlscope {
@@ -17,6 +19,10 @@ struct QueryOptions {
     bool include_subdomains = true;
     std::optional<uint64_t> min_fetched_at;
     std::optional<uint64_t> max_fetched_at;
+    RankingMode ranking_mode = RankingMode::BM25;
+    RankingConfig ranking_config;
+    const std::unordered_map<uint64_t, double>* pagerank_scores = nullptr;
+    bool include_explanation = false;
 };
 
 struct SearchHit {
@@ -24,6 +30,8 @@ struct SearchHit {
     std::string url;
     std::string title;
     uint64_t fetched_at;
+    double score = 0.0;
+    std::optional<ScoreExplanation> explanation;
 };
 
 struct SearchResponse {

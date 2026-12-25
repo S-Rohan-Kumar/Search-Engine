@@ -12,7 +12,7 @@ namespace crawlscope {
 namespace {
 
 constexpr std::array<uint8_t, 4> MAGIC_BYTES = {'C', 'S', 'I', 'X'};
-constexpr uint32_t FORMAT_VERSION = 2;
+constexpr uint32_t FORMAT_VERSION = 3;
 
 void write_u32_le(std::vector<uint8_t>& out, uint32_t val) {
     out.push_back(static_cast<uint8_t>(val & 0xFFU));
@@ -66,6 +66,92 @@ std::string read_string(const std::vector<uint8_t>& data, std::size_t& offset) {
     return str;
 }
 
+void serialize_posting_map(
+    std::vector<uint8_t>& out,
+    const std::unordered_map<std::string, std::vector<Posting>>& map
+) {
+    std::vector<std::string> sorted_terms;
+    sorted_terms.reserve(map.size());
+    for (const auto& [term, postings] : map) {
+        sorted_terms.push_back(term);
+    }
+    std::sort(sorted_terms.begin(), sorted_terms.end());
+
+    write_varint(out, sorted_terms.size());
+
+    for (const auto& term : sorted_terms) {
+        const auto& postings = map.at(term);
+        write_string(out, term);
+        write_varint(out, postings.size());
+
+        uint64_t prev_doc_id = 0;
+        for (const auto& p : postings) {
+            uint64_t doc_delta = p.doc_id - prev_doc_id;
+            prev_doc_id = p.doc_id;
+            write_varint(out, doc_delta);
+            write_varint(out, p.term_frequency);
+            write_varint(out, p.positions.size());
+
+            uint32_t prev_pos = 0;
+            for (uint32_t pos : p.positions) {
+                uint32_t pos_delta = pos - prev_pos;
+                prev_pos = pos;
+                write_varint(out, pos_delta);
+            }
+        }
+    }
+}
+
+void deserialize_posting_map(
+    const std::vector<uint8_t>& data,
+    std::size_t& offset,
+    std::size_t payload_size,
+    std::unordered_map<std::string, std::vector<Posting>>& target_map,
+    std::unordered_map<uint64_t, std::vector<std::string>>& doc_term_map
+) {
+    uint64_t term_count = read_varint(data, offset);
+
+    for (uint64_t t = 0; t < term_count; ++t) {
+        std::string term = read_string(data, offset);
+        uint64_t posting_count = read_varint(data, offset);
+
+        std::vector<Posting> postings;
+        postings.reserve(static_cast<std::size_t>(posting_count));
+
+        uint64_t running_doc_id = 0;
+        for (uint64_t p_idx = 0; p_idx < posting_count; ++p_idx) {
+            uint64_t doc_delta = read_varint(data, offset);
+            running_doc_id += doc_delta;
+
+            uint32_t tf = static_cast<uint32_t>(read_varint(data, offset));
+            uint64_t pos_count = read_varint(data, offset);
+
+            std::vector<uint32_t> positions;
+            positions.reserve(static_cast<std::size_t>(pos_count));
+
+            uint32_t running_pos = 0;
+            for (uint64_t k = 0; k < pos_count; ++k) {
+                uint32_t pos_delta = static_cast<uint32_t>(read_varint(data, offset));
+                running_pos += pos_delta;
+                positions.push_back(running_pos);
+            }
+
+            doc_term_map[running_doc_id].push_back(term);
+            postings.push_back(Posting{
+                .doc_id = running_doc_id,
+                .term_frequency = tf,
+                .positions = std::move(positions)
+            });
+        }
+
+        if (offset > payload_size) {
+            throw std::runtime_error("Index posting table exceeds payload bounds");
+        }
+
+        target_map[std::move(term)] = std::move(postings);
+    }
+}
+
 }
 
 InvertedIndex::InvertedIndex(bool remove_stop_words) : tokenizer_(remove_stop_words) {}
@@ -78,8 +164,12 @@ const Tokenizer& InvertedIndex::tokenizer() const {
     return tokenizer_;
 }
 
-void InvertedIndex::insert_posting(const std::string& term, Posting posting) {
-    auto& list = index_[term];
+void InvertedIndex::insert_posting(
+    std::unordered_map<std::string, std::vector<Posting>>& target_index,
+    const std::string& term,
+    Posting posting
+) {
+    auto& list = target_index[term];
     auto it = std::lower_bound(
         list.begin(),
         list.end(),
@@ -91,6 +181,37 @@ void InvertedIndex::insert_posting(const std::string& term, Posting posting) {
     list.insert(it, std::move(posting));
 }
 
+void InvertedIndex::remove_doc_from_field(
+    std::unordered_map<std::string, std::vector<Posting>>& target_index,
+    std::unordered_map<uint64_t, std::vector<std::string>>& doc_term_map,
+    uint64_t doc_id
+) {
+    auto terms_it = doc_term_map.find(doc_id);
+    if (terms_it == doc_term_map.end()) {
+        return;
+    }
+    for (const auto& term : terms_it->second) {
+        auto idx_it = target_index.find(term);
+        if (idx_it == target_index.end()) {
+            continue;
+        }
+        auto& postings = idx_it->second;
+        auto pos_it = std::lower_bound(
+            postings.begin(),
+            postings.end(),
+            doc_id,
+            [](const Posting& p, uint64_t target) { return p.doc_id < target; }
+        );
+        if (pos_it != postings.end() && pos_it->doc_id == doc_id) {
+            postings.erase(pos_it);
+        }
+        if (postings.empty()) {
+            target_index.erase(idx_it);
+        }
+    }
+    doc_term_map.erase(terms_it);
+}
+
 bool InvertedIndex::remove_document(uint64_t doc_id) {
     auto doc_it = documents_.find(doc_id);
     if (doc_it == documents_.end()) {
@@ -98,40 +219,25 @@ bool InvertedIndex::remove_document(uint64_t doc_id) {
     }
 
     total_tokens_ -= doc_it->second.doc_length;
+    total_title_tokens_ -= doc_it->second.title_length;
+    total_headings_tokens_ -= doc_it->second.headings_length;
     documents_.erase(doc_it);
 
-    auto terms_it = doc_terms_.find(doc_id);
-    if (terms_it != doc_terms_.end()) {
-        for (const auto& term : terms_it->second) {
-            auto idx_it = index_.find(term);
-            if (idx_it == index_.end()) {
-                continue;
-            }
-            auto& postings = idx_it->second;
-            auto pos_it = std::lower_bound(
-                postings.begin(),
-                postings.end(),
-                doc_id,
-                [](const Posting& p, uint64_t target) { return p.doc_id < target; }
-            );
-            if (pos_it != postings.end() && pos_it->doc_id == doc_id) {
-                postings.erase(pos_it);
-            }
-            if (postings.empty()) {
-                index_.erase(idx_it);
-            }
-        }
-        doc_terms_.erase(terms_it);
-    }
+    remove_doc_from_field(index_, doc_terms_, doc_id);
+    remove_doc_from_field(title_index_, doc_title_terms_, doc_id);
+    remove_doc_from_field(headings_index_, doc_headings_terms_, doc_id);
 
     return true;
 }
 
-void InvertedIndex::index_document(const DocumentInput& doc) {
-    remove_document(doc.doc_id);
-
-    auto tokens = tokenizer_.tokenize_indexed(doc.content);
-    uint32_t doc_len = static_cast<uint32_t>(tokens.size());
+uint32_t InvertedIndex::index_field(
+    uint64_t doc_id,
+    std::string_view text,
+    std::unordered_map<std::string, std::vector<Posting>>& target_index,
+    std::unordered_map<uint64_t, std::vector<std::string>>& doc_term_map
+) {
+    auto tokens = tokenizer_.tokenize_indexed(text);
+    uint32_t field_len = static_cast<uint32_t>(tokens.size());
 
     std::unordered_map<std::string, std::vector<uint32_t>> term_positions;
     for (const auto& tok : tokens) {
@@ -145,24 +251,41 @@ void InvertedIndex::index_document(const DocumentInput& doc) {
         unique_terms.push_back(term);
         uint32_t freq = static_cast<uint32_t>(positions.size());
         insert_posting(
+            target_index,
             term,
             Posting{
-                .doc_id = doc.doc_id,
+                .doc_id = doc_id,
                 .term_frequency = freq,
                 .positions = std::move(positions)
             }
         );
     }
 
+    if (!unique_terms.empty()) {
+        doc_term_map[doc_id] = std::move(unique_terms);
+    }
+    return field_len;
+}
+
+void InvertedIndex::index_document(const DocumentInput& doc) {
+    remove_document(doc.doc_id);
+
+    uint32_t body_len = index_field(doc.doc_id, doc.content, index_, doc_terms_);
+    uint32_t title_len = index_field(doc.doc_id, doc.title, title_index_, doc_title_terms_);
+    uint32_t headings_len = index_field(doc.doc_id, doc.headings, headings_index_, doc_headings_terms_);
+
     documents_[doc.doc_id] = DocumentMetadata{
         .doc_id = doc.doc_id,
         .url = doc.url,
         .title = doc.title,
-        .doc_length = doc_len,
-        .fetched_at = doc.fetched_at
+        .doc_length = body_len,
+        .fetched_at = doc.fetched_at,
+        .title_length = title_len,
+        .headings_length = headings_len
     };
-    doc_terms_[doc.doc_id] = std::move(unique_terms);
-    total_tokens_ += doc_len;
+    total_tokens_ += body_len;
+    total_title_tokens_ += title_len;
+    total_headings_tokens_ += headings_len;
 }
 
 const std::vector<Posting>& InvertedIndex::get_postings(std::string_view term) const {
@@ -173,6 +296,32 @@ const std::vector<Posting>& InvertedIndex::get_postings(std::string_view term) c
     }
     auto it = index_.find(normalized.front());
     if (it == index_.end()) {
+        return empty;
+    }
+    return it->second;
+}
+
+const std::vector<Posting>& InvertedIndex::get_title_postings(std::string_view term) const {
+    static const std::vector<Posting> empty;
+    auto normalized = tokenizer_.tokenize(term);
+    if (normalized.empty()) {
+        return empty;
+    }
+    auto it = title_index_.find(normalized.front());
+    if (it == title_index_.end()) {
+        return empty;
+    }
+    return it->second;
+}
+
+const std::vector<Posting>& InvertedIndex::get_headings_postings(std::string_view term) const {
+    static const std::vector<Posting> empty;
+    auto normalized = tokenizer_.tokenize(term);
+    if (normalized.empty()) {
+        return empty;
+    }
+    auto it = headings_index_.find(normalized.front());
+    if (it == headings_index_.end()) {
         return empty;
     }
     return it->second;
@@ -204,6 +353,14 @@ uint64_t InvertedIndex::document_frequency(std::string_view term) const {
     return get_postings(term).size();
 }
 
+uint64_t InvertedIndex::title_document_frequency(std::string_view term) const {
+    return get_title_postings(term).size();
+}
+
+uint64_t InvertedIndex::headings_document_frequency(std::string_view term) const {
+    return get_headings_postings(term).size();
+}
+
 uint32_t InvertedIndex::document_length(uint64_t doc_id) const {
     auto it = documents_.find(doc_id);
     if (it == documents_.end()) {
@@ -212,11 +369,41 @@ uint32_t InvertedIndex::document_length(uint64_t doc_id) const {
     return it->second.doc_length;
 }
 
+uint32_t InvertedIndex::title_length(uint64_t doc_id) const {
+    auto it = documents_.find(doc_id);
+    if (it == documents_.end()) {
+        return 0;
+    }
+    return it->second.title_length;
+}
+
+uint32_t InvertedIndex::headings_length(uint64_t doc_id) const {
+    auto it = documents_.find(doc_id);
+    if (it == documents_.end()) {
+        return 0;
+    }
+    return it->second.headings_length;
+}
+
 double InvertedIndex::average_document_length() const {
     if (documents_.empty()) {
         return 0.0;
     }
     return static_cast<double>(total_tokens_) / static_cast<double>(documents_.size());
+}
+
+double InvertedIndex::average_title_length() const {
+    if (documents_.empty()) {
+        return 0.0;
+    }
+    return static_cast<double>(total_title_tokens_) / static_cast<double>(documents_.size());
+}
+
+double InvertedIndex::average_headings_length() const {
+    if (documents_.empty()) {
+        return 0.0;
+    }
+    return static_cast<double>(total_headings_tokens_) / static_cast<double>(documents_.size());
 }
 
 std::size_t InvertedIndex::vocabulary_size() const {
@@ -229,8 +416,9 @@ std::vector<uint8_t> InvertedIndex::serialize() const {
     write_u32_le(out, FORMAT_VERSION);
     write_u32_le(out, remove_stop_words() ? 1U : 0U);
     write_u64_le(out, documents_.size());
-    write_u64_le(out, index_.size());
     write_u64_le(out, total_tokens_);
+    write_u64_le(out, total_title_tokens_);
+    write_u64_le(out, total_headings_tokens_);
 
     std::vector<const DocumentMetadata*> sorted_docs;
     sorted_docs.reserve(documents_.size());
@@ -248,39 +436,16 @@ std::vector<uint8_t> InvertedIndex::serialize() const {
     for (const auto* meta : sorted_docs) {
         write_u64_le(out, meta->doc_id);
         write_varint(out, meta->doc_length);
+        write_varint(out, meta->title_length);
+        write_varint(out, meta->headings_length);
         write_u64_le(out, meta->fetched_at);
         write_string(out, meta->url);
         write_string(out, meta->title);
     }
 
-    std::vector<std::string> sorted_terms;
-    sorted_terms.reserve(index_.size());
-    for (const auto& [term, postings] : index_) {
-        sorted_terms.push_back(term);
-    }
-    std::sort(sorted_terms.begin(), sorted_terms.end());
-
-    for (const auto& term : sorted_terms) {
-        const auto& postings = index_.at(term);
-        write_string(out, term);
-        write_varint(out, postings.size());
-
-        uint64_t prev_doc_id = 0;
-        for (const auto& p : postings) {
-            uint64_t doc_delta = p.doc_id - prev_doc_id;
-            prev_doc_id = p.doc_id;
-            write_varint(out, doc_delta);
-            write_varint(out, p.term_frequency);
-            write_varint(out, p.positions.size());
-
-            uint32_t prev_pos = 0;
-            for (uint32_t pos : p.positions) {
-                uint32_t pos_delta = pos - prev_pos;
-                prev_pos = pos;
-                write_varint(out, pos_delta);
-            }
-        }
-    }
+    serialize_posting_map(out, index_);
+    serialize_posting_map(out, title_index_);
+    serialize_posting_map(out, headings_index_);
 
     uint32_t checksum = crc32_compute(out.data(), out.size());
     write_u32_le(out, checksum);
@@ -288,7 +453,7 @@ std::vector<uint8_t> InvertedIndex::serialize() const {
 }
 
 InvertedIndex InvertedIndex::deserialize(const std::vector<uint8_t>& buffer) {
-    constexpr std::size_t MIN_SIZE = 4 + 4 + 4 + 8 + 8 + 8 + 4;
+    constexpr std::size_t MIN_SIZE = 4 + 4 + 4 + 8 + 8 + 8 + 8 + 4;
     if (buffer.size() < MIN_SIZE) {
         throw std::runtime_error("Index file too small or truncated");
     }
@@ -317,15 +482,20 @@ InvertedIndex InvertedIndex::deserialize(const std::vector<uint8_t>& buffer) {
     bool use_stop_words = (flags & 1U) != 0U;
 
     uint64_t doc_count = read_u64_le(buffer, offset);
-    uint64_t term_count = read_u64_le(buffer, offset);
     uint64_t expected_total_tokens = read_u64_le(buffer, offset);
+    uint64_t expected_title_tokens = read_u64_le(buffer, offset);
+    uint64_t expected_headings_tokens = read_u64_le(buffer, offset);
 
     InvertedIndex loaded(use_stop_words);
     uint64_t observed_tokens = 0;
+    uint64_t observed_title_tokens = 0;
+    uint64_t observed_headings_tokens = 0;
 
     for (uint64_t i = 0; i < doc_count; ++i) {
         uint64_t doc_id = read_u64_le(buffer, offset);
         uint32_t doc_length = static_cast<uint32_t>(read_varint(buffer, offset));
+        uint32_t title_length = static_cast<uint32_t>(read_varint(buffer, offset));
+        uint32_t headings_length = static_cast<uint32_t>(read_varint(buffer, offset));
         uint64_t fetched_at = read_u64_le(buffer, offset);
         std::string url = read_string(buffer, offset);
         std::string title = read_string(buffer, offset);
@@ -339,55 +509,30 @@ InvertedIndex InvertedIndex::deserialize(const std::vector<uint8_t>& buffer) {
             .url = std::move(url),
             .title = std::move(title),
             .doc_length = doc_length,
-            .fetched_at = fetched_at
+            .fetched_at = fetched_at,
+            .title_length = title_length,
+            .headings_length = headings_length
         };
         observed_tokens += doc_length;
+        observed_title_tokens += title_length;
+        observed_headings_tokens += headings_length;
     }
 
-    if (observed_tokens != expected_total_tokens) {
+    if (
+        observed_tokens != expected_total_tokens ||
+        observed_title_tokens != expected_title_tokens ||
+        observed_headings_tokens != expected_headings_tokens
+    ) {
         throw std::runtime_error("Index statistics mismatch: total token count invalid");
     }
+
     loaded.total_tokens_ = expected_total_tokens;
+    loaded.total_title_tokens_ = expected_title_tokens;
+    loaded.total_headings_tokens_ = expected_headings_tokens;
 
-    for (uint64_t t = 0; t < term_count; ++t) {
-        std::string term = read_string(buffer, offset);
-        uint64_t posting_count = read_varint(buffer, offset);
-
-        std::vector<Posting> postings;
-        postings.reserve(static_cast<std::size_t>(posting_count));
-
-        uint64_t running_doc_id = 0;
-        for (uint64_t p_idx = 0; p_idx < posting_count; ++p_idx) {
-            uint64_t doc_delta = read_varint(buffer, offset);
-            running_doc_id += doc_delta;
-
-            uint32_t tf = static_cast<uint32_t>(read_varint(buffer, offset));
-            uint64_t pos_count = read_varint(buffer, offset);
-
-            std::vector<uint32_t> positions;
-            positions.reserve(static_cast<std::size_t>(pos_count));
-
-            uint32_t running_pos = 0;
-            for (uint64_t k = 0; k < pos_count; ++k) {
-                uint32_t pos_delta = static_cast<uint32_t>(read_varint(buffer, offset));
-                running_pos += pos_delta;
-                positions.push_back(running_pos);
-            }
-
-            loaded.doc_terms_[running_doc_id].push_back(term);
-            postings.push_back(Posting{
-                .doc_id = running_doc_id,
-                .term_frequency = tf,
-                .positions = std::move(positions)
-            });
-        }
-
-        if (offset > payload_size) {
-            throw std::runtime_error("Index posting table exceeds payload bounds");
-        }
-
-        loaded.index_[std::move(term)] = std::move(postings);
-    }
+    deserialize_posting_map(buffer, offset, payload_size, loaded.index_, loaded.doc_terms_);
+    deserialize_posting_map(buffer, offset, payload_size, loaded.title_index_, loaded.doc_title_terms_);
+    deserialize_posting_map(buffer, offset, payload_size, loaded.headings_index_, loaded.doc_headings_terms_);
 
     if (offset != payload_size) {
         throw std::runtime_error("Index file has unexpected trailing bytes");
