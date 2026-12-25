@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 3 — Concurrent Crawler Workers (Implemented; unit tests verified, Redis/BullMQ integration tests ready)
-- **Next Recommended Step:** Run Redis/BullMQ integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/crawler test:integration`), then proceed to Phase 4 — HTML Extraction and Document Processing
+- **Current Phase:** Phase 4 — HTML Extraction and Document Processing (Completed; unit tests verified)
+- **Next Recommended Step:** Phase 5 — PostgreSQL and Document Management (Schema, migrations, UPSERT persistence, crawl attempt logging, pending-index recovery)
 
 ## Completed Features
 - **Phase 0:**
@@ -33,9 +33,15 @@
   - `WorkerRegistry` heartbeat tracking (`services/crawler/src/worker/workerRegistry.ts`)
   - BullMQ `CrawlJobQueue` for `SEED_CRAWL` and `RECOVER_LEASES` orchestration jobs (`services/crawler/src/worker/crawlQueue.ts`)
   - Worker service entrypoint (`services/crawler/src/index.ts`) and unit/integration tests (`services/crawler/tests/workerUnit.test.ts`, `services/crawler/tests/worker.integration.test.ts`)
+- **Phase 4:**
+  - `@crawlscope/indexer` package setup (`services/indexer/package.json`, `services/indexer/tsconfig.json`)
+  - Unicode NFKC text normalizer and token extractor (`services/indexer/src/textNormalizer.ts`)
+  - Exact SHA-256 content hashing and 64-bit FNV-1a SimHash near-duplicate detector (`services/indexer/src/fingerprint.ts`)
+  - Boilerplate-removing HTML document processor preserving block spacing, canonical URLs, headings, and outgoing links (`services/indexer/src/documentProcessor.ts`)
+  - Vitest suite covering normalization, SimHash, boilerplate stripping, canonicalization, and malformed HTML (`services/indexer/tests/*.test.ts`)
 
 ## Pending Phases
-- Phase 4: HTML extraction and document processing
+- Phase 5: PostgreSQL and document management
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++
