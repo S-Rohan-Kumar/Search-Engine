@@ -1,0 +1,25 @@
+# Custom Inverted Index Format (Phase 6)
+
+## Tokenization & Document Length Convention
+- Text is split into lowercase ASCII alphanumeric tokens.
+- Raw token positions (`0, 1, 2, ...`) are assigned before stop-word filtering so phrase adjacency in Phase 7 remains accurate when stop words sit between indexed terms.
+- `doc_length` counts the number of indexed (non-stop-word) tokens stored in the index for that document; ranking in Phase 8 uses this same convention consistently.
+
+## In-Memory Layout
+- `std::unordered_map<std::string, std::vector<Posting>>` maps each normalized term to a posting list kept **sorted by `doc_id` ascending** via `std::lower_bound`.
+- `std::unordered_map<uint64_t, DocumentMetadata>` tracks `doc_id`, `url`, `title`, and `doc_length`.
+- Re-indexing an existing `doc_id` cleanly removes stale postings before inserting updated postings.
+
+## Binary `.csidx` Persistence Format
+1. **Header:**
+   - Magic bytes: `CSIX` (4 bytes)
+   - Format version: `uint32_t` (`1`, little-endian)
+   - Flags: `uint32_t` (bit 0 = `remove_stop_words`)
+   - `doc_count`, `term_count`, `total_tokens` (`uint64_t` each)
+2. **Document Table** (sorted by `doc_id`):
+   - `doc_id` (`uint64_t`), `doc_length` (LEB128 varint), `url` (varint len + UTF-8), `title` (varint len + UTF-8)
+3. **Term & Posting Table** (sorted lexicographically by term):
+   - `term` (varint len + bytes), `posting_count` (varint)
+   - Per posting: delta-encoded `doc_id` (varint), `term_frequency` (varint), `positions.size()` (varint), delta-encoded `positions` (varint)
+4. **Integrity Footer:**
+   - `uint32_t` CRC32 checksum over all preceding bytes, verified before deserialization.

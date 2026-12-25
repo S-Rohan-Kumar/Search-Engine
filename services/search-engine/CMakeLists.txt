@@ -13,6 +13,9 @@ endif()
 
 add_library(search_core
     src/search_core.cpp
+    src/tokenizer.cpp
+    src/varint.cpp
+    src/inverted_index.cpp
 )
 
 target_include_directories(search_core PUBLIC
@@ -38,6 +41,7 @@ enable_testing()
 
 add_executable(search_core_tests
     tests/test_search_core.cpp
+    tests/test_inverted_index.cpp
 )
 
 target_link_libraries(search_core_tests PRIVATE

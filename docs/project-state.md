@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 5 — PostgreSQL and Document Management (Implemented; unit tests verified, DB integration tests ready)
-- **Next Recommended Step:** Run DB/Redis integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/database migrate` and `test:integration`), then proceed to Phase 6 — Custom Inverted Index in C++
+- **Current Phase:** Phase 6 — Custom Inverted Index in C++ (Completed; GoogleTest suite verified)
+- **Next Recommended Step:** Phase 7 — Query Processing and Retrieval (Boolean AND/OR, exact phrase matching, exclusions, domain/date filters, pagination, expression AST)
 
 ## Completed Features
 - **Phase 0:**
@@ -45,9 +45,14 @@
   - `WebsiteRepository` CRUD (`packages/database/src/repositories/websiteRepository.ts`)
   - `DocumentRepository` with transactional URL/document UPSERT, SHA-256 unchanged skipping, `PENDING_INDEX` tracking, `crawl_attempts`, `document_links`, and `index_outbox` (`packages/database/src/repositories/documentRepository.ts`)
   - Unit tests (`packages/database/tests/documentRepositoryUnit.test.ts`) and PostgreSQL integration tests (`packages/database/tests/database.integration.test.ts`)
+- **Phase 6:**
+  - C++20 `Tokenizer` with configurable stop-word filtering and raw-position preservation (`services/search-engine/include/crawlscope/tokenizer.hpp`, `src/tokenizer.cpp`)
+  - LEB128 varint encoding/decoding and CRC32 integrity checksum (`services/search-engine/include/crawlscope/varint.hpp`, `src/varint.cpp`)
+  - Custom `InvertedIndex` with sorted posting lists, `doc_id` replacement/removal, DF/length/avgdl statistics, and delta+varint `.csidx` binary serialization (`services/search-engine/include/crawlscope/inverted_index.hpp`, `src/inverted_index.cpp`)
+  - Binary index specification (`docs/architecture/inverted-index.md`) and GoogleTest suite (`services/search-engine/tests/test_inverted_index.cpp`)
 
 ## Pending Phases
-- Phase 6: Custom inverted index in C++
+- Phase 7: Query processing and retrieval
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++
