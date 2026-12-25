@@ -2,7 +2,6 @@ import pg from "pg";
 import dotenv from "dotenv";
 import path from "path";
 
-// Load root .env
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
 dotenv.config();
 
