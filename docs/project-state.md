@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 1 — Basic Single-Process Web Crawler (Completed)
-- **Next Recommended Step:** Phase 2 — Persistent URL Frontier (Redis sorted sets, atomic Lua claim/discover, lease expiry & recovery)
+- **Current Phase:** Phase 2 — Persistent URL Frontier (Implemented; unit tests verified, Redis integration tests ready)
+- **Next Recommended Step:** Run Phase 2 Redis integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/crawler test:integration`), then proceed to Phase 3 — Concurrent Crawler Workers
 
 ## Completed Features
 - **Phase 0:**
@@ -21,9 +21,14 @@
   - Cheerio HTML parser & deduplicated link extractor with `<base href>` support (`services/crawler/src/extractor.ts`)
   - Single-process BFS crawler with `maxDepth`, `maxPages`, cycle avoidance, and CLI runner (`services/crawler/src/bfsCrawler.ts`, `services/crawler/src/crawlCli.ts`)
   - Vitest test suite covering URL normalization, HTTP fetch edge cases, HTML extraction, and BFS traversal
+- **Phase 2:**
+  - Documented Redis key layout, score semantics, state machine, and fencing tokens (`docs/architecture/url-frontier.md`)
+  - Frontier key builder and policy helpers (`services/crawler/src/frontier/keys.ts`, `services/crawler/src/frontier/policy.ts`)
+  - Atomic Redis Lua scripts for discovery, claiming with domain scheduling, lease renewal, completion, failure backoff, and expired-lease recovery (`services/crawler/src/frontier/luaScripts.ts`)
+  - `RedisUrlFrontier` client and CLI (`services/crawler/src/frontier/redisFrontier.ts`, `services/crawler/src/frontierCli.ts`)
+  - Unit tests (`services/crawler/tests/frontierUnit.test.ts`) and Redis integration tests (`services/crawler/tests/frontier.integration.test.ts`)
 
 ## Pending Phases
-- Phase 2: Persistent URL frontier
 - Phase 3: Concurrent crawler workers
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management

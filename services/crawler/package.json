@@ -6,12 +6,15 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "crawl": "tsx src/crawlCli.ts",
+    "frontier": "tsx src/frontierCli.ts",
     "build": "tsc -b",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/frontier.integration.test.ts",
+    "test:integration": "vitest run tests/frontier.integration.test.ts",
     "start": "node dist/index.js",
     "clean": "rimraf dist tsconfig.tsbuildinfo"
   },
   "dependencies": {
+    "@crawlscope/config": "*",
     "@crawlscope/shared-types": "*",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.7",
