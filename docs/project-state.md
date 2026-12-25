@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 4 — HTML Extraction and Document Processing (Completed; unit tests verified)
-- **Next Recommended Step:** Phase 5 — PostgreSQL and Document Management (Schema, migrations, UPSERT persistence, crawl attempt logging, pending-index recovery)
+- **Current Phase:** Phase 5 — PostgreSQL and Document Management (Implemented; unit tests verified, DB integration tests ready)
+- **Next Recommended Step:** Run DB/Redis integration tests with Docker (`docker compose up -d` then `npm run --workspace=@crawlscope/database migrate` and `test:integration`), then proceed to Phase 6 — Custom Inverted Index in C++
 
 ## Completed Features
 - **Phase 0:**
@@ -39,9 +39,15 @@
   - Exact SHA-256 content hashing and 64-bit FNV-1a SimHash near-duplicate detector (`services/indexer/src/fingerprint.ts`)
   - Boilerplate-removing HTML document processor preserving block spacing, canonical URLs, headings, and outgoing links (`services/indexer/src/documentProcessor.ts`)
   - Vitest suite covering normalization, SimHash, boilerplate stripping, canonicalization, and malformed HTML (`services/indexer/tests/*.test.ts`)
+- **Phase 5:**
+  - `@crawlscope/database` package setup (`packages/database/package.json`, `packages/database/tsconfig.json`)
+  - Relational SQL schema & idempotent migrator (`packages/database/migrations/001_initial_schema.sql`, `packages/database/src/migrator.ts`, `packages/database/src/migrateCli.ts`)
+  - `WebsiteRepository` CRUD (`packages/database/src/repositories/websiteRepository.ts`)
+  - `DocumentRepository` with transactional URL/document UPSERT, SHA-256 unchanged skipping, `PENDING_INDEX` tracking, `crawl_attempts`, `document_links`, and `index_outbox` (`packages/database/src/repositories/documentRepository.ts`)
+  - Unit tests (`packages/database/tests/documentRepositoryUnit.test.ts`) and PostgreSQL integration tests (`packages/database/tests/database.integration.test.ts`)
 
 ## Pending Phases
-- Phase 5: PostgreSQL and document management
+- Phase 6: Custom inverted index in C++
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++

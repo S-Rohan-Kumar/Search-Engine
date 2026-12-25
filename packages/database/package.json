@@ -1,0 +1,27 @@
+{
+  "name": "@crawlscope/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "migrate": "tsx src/migrateCli.ts",
+    "test": "vitest run --exclude \"tests/*.integration.test.ts\"",
+    "test:integration": "vitest run tests/database.integration.test.ts",
+    "clean": "rimraf dist tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@crawlscope/config": "*",
+    "@crawlscope/shared-types": "*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.8"
+  }
+}
