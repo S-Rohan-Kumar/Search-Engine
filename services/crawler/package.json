@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "crawl": "tsx src/crawlCli.ts",
     "build": "tsc -b",
     "test": "vitest run",
     "start": "node dist/index.js",
