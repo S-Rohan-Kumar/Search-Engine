@@ -20,6 +20,7 @@ struct DocumentInput {
     std::string url;
     std::string title;
     std::string content;
+    uint64_t fetched_at = 0;
 };
 
 struct DocumentMetadata {
@@ -27,6 +28,7 @@ struct DocumentMetadata {
     std::string url;
     std::string title;
     uint32_t doc_length;
+    uint64_t fetched_at = 0;
 };
 
 class InvertedIndex {
@@ -38,6 +40,8 @@ public:
 
     const std::vector<Posting>& get_postings(std::string_view term) const;
     const DocumentMetadata* get_document(uint64_t doc_id) const;
+    std::vector<uint64_t> all_document_ids() const;
+    const Tokenizer& tokenizer() const;
 
     uint64_t total_documents() const;
     uint64_t document_frequency(std::string_view term) const;

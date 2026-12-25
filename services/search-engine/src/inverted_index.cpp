@@ -12,7 +12,7 @@ namespace crawlscope {
 namespace {
 
 constexpr std::array<uint8_t, 4> MAGIC_BYTES = {'C', 'S', 'I', 'X'};
-constexpr uint32_t FORMAT_VERSION = 1;
+constexpr uint32_t FORMAT_VERSION = 2;
 
 void write_u32_le(std::vector<uint8_t>& out, uint32_t val) {
     out.push_back(static_cast<uint8_t>(val & 0xFFU));
@@ -72,6 +72,10 @@ InvertedIndex::InvertedIndex(bool remove_stop_words) : tokenizer_(remove_stop_wo
 
 bool InvertedIndex::remove_stop_words() const {
     return tokenizer_.is_stop_word("the");
+}
+
+const Tokenizer& InvertedIndex::tokenizer() const {
+    return tokenizer_;
 }
 
 void InvertedIndex::insert_posting(const std::string& term, Posting posting) {
@@ -154,7 +158,8 @@ void InvertedIndex::index_document(const DocumentInput& doc) {
         .doc_id = doc.doc_id,
         .url = doc.url,
         .title = doc.title,
-        .doc_length = doc_len
+        .doc_length = doc_len,
+        .fetched_at = doc.fetched_at
     };
     doc_terms_[doc.doc_id] = std::move(unique_terms);
     total_tokens_ += doc_len;
@@ -179,6 +184,16 @@ const DocumentMetadata* InvertedIndex::get_document(uint64_t doc_id) const {
         return nullptr;
     }
     return &it->second;
+}
+
+std::vector<uint64_t> InvertedIndex::all_document_ids() const {
+    std::vector<uint64_t> ids;
+    ids.reserve(documents_.size());
+    for (const auto& [doc_id, meta] : documents_) {
+        ids.push_back(doc_id);
+    }
+    std::sort(ids.begin(), ids.end());
+    return ids;
 }
 
 uint64_t InvertedIndex::total_documents() const {
@@ -233,6 +248,7 @@ std::vector<uint8_t> InvertedIndex::serialize() const {
     for (const auto* meta : sorted_docs) {
         write_u64_le(out, meta->doc_id);
         write_varint(out, meta->doc_length);
+        write_u64_le(out, meta->fetched_at);
         write_string(out, meta->url);
         write_string(out, meta->title);
     }
@@ -310,6 +326,7 @@ InvertedIndex InvertedIndex::deserialize(const std::vector<uint8_t>& buffer) {
     for (uint64_t i = 0; i < doc_count; ++i) {
         uint64_t doc_id = read_u64_le(buffer, offset);
         uint32_t doc_length = static_cast<uint32_t>(read_varint(buffer, offset));
+        uint64_t fetched_at = read_u64_le(buffer, offset);
         std::string url = read_string(buffer, offset);
         std::string title = read_string(buffer, offset);
 
@@ -321,7 +338,8 @@ InvertedIndex InvertedIndex::deserialize(const std::vector<uint8_t>& buffer) {
             .doc_id = doc_id,
             .url = std::move(url),
             .title = std::move(title),
-            .doc_length = doc_length
+            .doc_length = doc_length,
+            .fetched_at = fetched_at
         };
         observed_tokens += doc_length;
     }

@@ -13,11 +13,11 @@
 ## Binary `.csidx` Persistence Format
 1. **Header:**
    - Magic bytes: `CSIX` (4 bytes)
-   - Format version: `uint32_t` (`1`, little-endian)
+   - Format version: `uint32_t` (`2`, little-endian)
    - Flags: `uint32_t` (bit 0 = `remove_stop_words`)
    - `doc_count`, `term_count`, `total_tokens` (`uint64_t` each)
 2. **Document Table** (sorted by `doc_id`):
-   - `doc_id` (`uint64_t`), `doc_length` (LEB128 varint), `url` (varint len + UTF-8), `title` (varint len + UTF-8)
+   - `doc_id` (`uint64_t`), `doc_length` (LEB128 varint), `fetched_at` (`uint64_t`), `url` (varint len + UTF-8), `title` (varint len + UTF-8)
 3. **Term & Posting Table** (sorted lexicographically by term):
    - `term` (varint len + bytes), `posting_count` (varint)
    - Per posting: delta-encoded `doc_id` (varint), `term_frequency` (varint), `positions.size()` (varint), delta-encoded `positions` (varint)

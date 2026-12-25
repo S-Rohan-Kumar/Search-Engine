@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 6 — Custom Inverted Index in C++ (Completed; GoogleTest suite verified)
-- **Next Recommended Step:** Phase 7 — Query Processing and Retrieval (Boolean AND/OR, exact phrase matching, exclusions, domain/date filters, pagination, expression AST)
+- **Current Phase:** Phase 7 — Query Processing and Retrieval (Completed; GoogleTest suite verified)
+- **Next Recommended Step:** Phase 8 — Ranking Engine (TF-IDF, BM25, Title/Heading signals, PageRank, NDCG@10 evaluation)
 
 ## Completed Features
 - **Phase 0:**
@@ -50,9 +50,13 @@
   - LEB128 varint encoding/decoding and CRC32 integrity checksum (`services/search-engine/include/crawlscope/varint.hpp`, `src/varint.cpp`)
   - Custom `InvertedIndex` with sorted posting lists, `doc_id` replacement/removal, DF/length/avgdl statistics, and delta+varint `.csidx` binary serialization (`services/search-engine/include/crawlscope/inverted_index.hpp`, `src/inverted_index.cpp`)
   - Binary index specification (`docs/architecture/inverted-index.md`) and GoogleTest suite (`services/search-engine/tests/test_inverted_index.cpp`)
+- **Phase 7:**
+  - Recursive-descent Boolean & phrase query AST parser supporting `AND`, `OR`, `NOT`, `-`, `()`, `"phrase"`, `site:`, and `domain:` (`services/search-engine/include/crawlscope/query_parser.hpp`, `src/query_parser.cpp`)
+  - Posting-list retrieval engine with $O(|A| + |B|)$ sorted intersection/union/difference, positional phrase matching, domain/date filters, and pagination (`services/search-engine/include/crawlscope/query_engine.hpp`, `src/query_engine.cpp`)
+  - GoogleTest suite for Boolean queries, phrases, exclusions, filters, pagination, and malformed queries (`services/search-engine/tests/test_query_engine.cpp`)
 
 ## Pending Phases
-- Phase 7: Query processing and retrieval
+- Phase 8: Ranking engine (TF-IDF, BM25, PageRank)
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++
