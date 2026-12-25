@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 9 — Advanced Index Architecture (Completed; GoogleTest suite verified)
-- **Next Recommended Step:** Phase 10 — Search API and Product Interface (REST endpoints connecting API to C++ search service + React/Tailwind/Recharts UI)
+- **Current Phase:** Phase 10 — Search API and Product Interface (Completed; API & Web builds and tests verified)
+- **Next Recommended Step:** Phase 11 — Reliability, Observability, and Security (Prometheus metrics, Grafana dashboards, SSRF & DNS-rebinding defenses, robots.txt, rate limiting & auth)
 
 ## Completed Features
 - **Phase 0:**
@@ -64,9 +64,14 @@
   - Sorted posting-list segment merger `InvertedIndex::merge` dropping tombstones across body, title, and headings fields (`services/search-engine/src/inverted_index.cpp`)
   - `SegmentManager` & `IndexSnapshot` supporting immutable `.csidx` segments, atomic `manifest.csmf` publication, tombstone masking on updates/deletes, compaction, global-IDF multi-segment search, and safe file retirement tied to reader snapshot lifetimes (`services/search-engine/include/crawlscope/segment_manager.hpp`, `src/segment_manager.cpp`)
   - GoogleTest segment, compaction, reader-lifetime, and concurrent-thread suite (`services/search-engine/tests/test_segments.cpp`)
+- **Phase 10:**
+  - Dependency-free JSON parser/serializer and persistent JSON-line IPC server `crawlscope_search_server` (`services/search-engine/include/crawlscope/json.hpp`, `src/json.cpp`, `src/server_main.cpp`, `tests/test_json_protocol.cpp`)
+  - `search_queries` schema migration, `CrawlJobRepository`, and `AnalyticsRepository` (`packages/database/migrations/002_search_queries.sql`, `src/repositories/crawlJobRepository.ts`, `src/repositories/analyticsRepository.ts`)
+  - Full REST API (`apps/api/src/app.ts`, `src/searchClient.ts`, `src/snippet.ts`, `src/index.ts`, `tests/api.test.ts`) for website management, crawl lifecycle, search with highlighted snippets & score explanations, document inspection, index sync/compaction, and analytics
+  - React + Vite + Tailwind CSS + Recharts frontend (`apps/web/src/components/SearchView.tsx`, `AdminView.tsx`, `AnalyticsView.tsx`, `src/api.ts`, `tests/api.test.ts`)
 
 ## Pending Phases
-- Phase 10: Search API and product interface
+- Phase 11: Reliability, observability, and security
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++

@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+mark {
+  background-color: rgba(56, 189, 248, 0.25);
+  color: #7dd3fc;
+  padding: 0 2px;
+  border-radius: 3px;
+}

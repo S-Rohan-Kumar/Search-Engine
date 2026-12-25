@@ -22,6 +22,7 @@ add_library(search_core
     src/ranking.cpp
     src/evaluation.cpp
     src/segment_manager.cpp
+    src/json.cpp
 )
 
 target_include_directories(search_core PUBLIC
@@ -33,6 +34,12 @@ add_executable(crawlscope_search
 )
 
 target_link_libraries(crawlscope_search PRIVATE search_core)
+
+add_executable(crawlscope_search_server
+    src/server_main.cpp
+)
+
+target_link_libraries(crawlscope_search_server PRIVATE search_core)
 
 include(FetchContent)
 FetchContent_Declare(
@@ -51,6 +58,7 @@ add_executable(search_core_tests
     tests/test_query_engine.cpp
     tests/test_ranking.cpp
     tests/test_segments.cpp
+    tests/test_json_protocol.cpp
 )
 
 target_link_libraries(search_core_tests PRIVATE

@@ -19,3 +19,17 @@ export {
   type CreateWebsiteInput,
   type UpdateWebsiteInput,
 } from './repositories/websiteRepository.js';
+export {
+  CrawlJobRepository,
+  type CrawlJobStatus,
+  type StoredCrawlJob,
+} from './repositories/crawlJobRepository.js';
+export {
+  AnalyticsRepository,
+  type CorpusAnalyticsSummary,
+  type DocumentDetailRecord,
+  type DocumentSnippetRow,
+  type PopularQueryMetric,
+  type SearchAnalyticsSummary,
+  type SearchQueryRecordInput,
+} from './repositories/analyticsRepository.js';

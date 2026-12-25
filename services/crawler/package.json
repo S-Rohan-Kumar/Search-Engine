@@ -3,6 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./frontier": {
+      "types": "./dist/frontier/index.d.ts",
+      "default": "./dist/frontier/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "default": "./dist/worker/index.js"
+    }
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "worker": "tsx src/index.ts",

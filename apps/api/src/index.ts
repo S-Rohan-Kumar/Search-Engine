@@ -1,20 +1,37 @@
-import express, { Request, Response } from 'express';
-import dotenv from 'dotenv';
-import path from 'path';
+import path from 'node:path';
+import { createLogger, loadConfig } from '@crawlscope/config';
+import {
+  AnalyticsRepository,
+  CrawlJobRepository,
+  DocumentRepository,
+  runMigrations,
+  WebsiteRepository,
+} from '@crawlscope/database';
+import { RedisUrlFrontier } from '@crawlscope/crawler/frontier';
+import { WorkerRegistry } from '@crawlscope/crawler/worker';
+import type { HealthStatus } from '@crawlscope/shared-types';
+import { createApp } from './app.js';
 import { dbPool } from './db.js';
 import { redisClient } from './redis.js';
-import type { HealthStatus } from '@crawlscope/shared-types';
+import { CppSearchClient } from './searchClient.js';
 
-dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
-dotenv.config();
-
-const app = express();
-const port = parseInt(process.env.API_PORT || '4000', 10);
+const config = loadConfig();
+const logger = createLogger('api', config.logLevel);
 const startTime = Date.now();
 
-app.use(express.json());
+const searchBinary =
+  process.env.SEARCH_SERVER_BIN ||
+  path.resolve(process.cwd(), '../../services/search-engine/build/crawlscope_search_server.exe');
+const indexDir =
+  process.env.INDEX_DIR || path.resolve(process.cwd(), '../../.data/index');
 
-app.get('/health', async (_req: Request, res: Response) => {
+const searchClient = new CppSearchClient(searchBinary, indexDir);
+const frontier = new RedisUrlFrontier(redisClient, {
+  prefix: process.env.FRONTIER_PREFIX || 'frontier',
+});
+const workerRegistry = new WorkerRegistry(redisClient, frontier.getKeys().workers);
+
+async function checkHealth(): Promise<HealthStatus> {
   const health: HealthStatus = {
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -28,14 +45,11 @@ app.get('/health', async (_req: Request, res: Response) => {
   const pgStart = Date.now();
   try {
     await dbPool.query('SELECT 1');
-    health.services.postgres = {
-      status: 'up',
-      latencyMs: Date.now() - pgStart,
-    };
-  } catch (err: any) {
+    health.services.postgres = { status: 'up', latencyMs: Date.now() - pgStart };
+  } catch (err) {
     health.services.postgres = {
       status: 'down',
-      error: err.message,
+      error: err instanceof Error ? err.message : String(err),
     };
     health.status = 'degraded';
   }
@@ -47,17 +61,14 @@ app.get('/health', async (_req: Request, res: Response) => {
     }
     const pong = await redisClient.ping();
     if (pong === 'PONG') {
-      health.services.redis = {
-        status: 'up',
-        latencyMs: Date.now() - redisStart,
-      };
+      health.services.redis = { status: 'up', latencyMs: Date.now() - redisStart };
     } else {
       throw new Error(`Unexpected Redis response: ${pong}`);
     }
-  } catch (err: any) {
+  } catch (err) {
     health.services.redis = {
       status: 'down',
-      error: err.message,
+      error: err instanceof Error ? err.message : String(err),
     };
     health.status = 'degraded';
   }
@@ -66,21 +77,49 @@ app.get('/health', async (_req: Request, res: Response) => {
     health.status = 'unhealthy';
   }
 
-  const httpStatus = health.status === 'healthy' ? 200 : 503;
-  return res.status(httpStatus).json(health);
+  return health;
+}
+
+const app = createApp({
+  checkHealth,
+  websiteRepo: new WebsiteRepository(dbPool),
+  crawlJobRepo: new CrawlJobRepository(dbPool),
+  documentRepo: new DocumentRepository(dbPool),
+  analyticsRepo: new AnalyticsRepository(dbPool),
+  frontier,
+  workerRegistry,
+  searchClient,
 });
 
-app.get('/', (_req: Request, res: Response) => {
-  res.json({
-    name: 'CrawlScope API',
-    version: '0.1.0',
-    endpoints: {
-      health: '/health',
-    },
+async function bootstrap() {
+  try {
+    await runMigrations(dbPool);
+  } catch (err) {
+    logger.warn('Database migrations deferred because PostgreSQL is unavailable', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const server = app.listen(config.api.port, () => {
+    logger.info('API server listening', {
+      port: config.api.port,
+      searchBinary,
+      indexDir,
+    });
   });
-});
 
-app.listen(port, () => {
-  console.log(`[CrawlScope API] Server listening on http://localhost:${port}`);
-  console.log(`[CrawlScope API] Health check available at http://localhost:${port}/health`);
-});
+  const shutdown = async (signal: string) => {
+    logger.info('Shutting down API server', { signal });
+    server.close(async () => {
+      await searchClient.close();
+      await redisClient.quit().catch(() => undefined);
+      await dbPool.end().catch(() => undefined);
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+}
+
+void bootstrap();

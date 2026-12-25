@@ -6,7 +6,10 @@
     "composite": true
   },
   "references": [
-    { "path": "../../packages/shared-types" }
+    { "path": "../../packages/config" },
+    { "path": "../../packages/database" },
+    { "path": "../../packages/shared-types" },
+    { "path": "../../services/crawler" }
   ],
   "include": ["src/**/*"]
 }
