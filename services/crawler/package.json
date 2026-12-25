@@ -26,6 +26,8 @@
   },
   "dependencies": {
     "@crawlscope/config": "*",
+    "@crawlscope/database": "*",
+    "@crawlscope/indexer": "*",
     "@crawlscope/shared-types": "*",
     "bullmq": "^5.34.0",
     "cheerio": "^1.0.0",

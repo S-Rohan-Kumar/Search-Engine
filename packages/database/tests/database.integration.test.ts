@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { UrlStatus } from '@crawlscope/shared-types';
 import {
+  CrawlJobRepository,
   createPgPool,
   DocumentRepository,
   runMigrations,
@@ -10,6 +11,7 @@ import {
 
 let pool: Pool;
 let websites: WebsiteRepository;
+let crawlJobs: CrawlJobRepository;
 let documents: DocumentRepository;
 let createdWebsiteId: string | null = null;
 
@@ -17,6 +19,7 @@ beforeAll(async () => {
   pool = createPgPool();
   await runMigrations(pool);
   websites = new WebsiteRepository(pool);
+  crawlJobs = new CrawlJobRepository(pool);
   documents = new DocumentRepository(pool);
 });
 
@@ -38,6 +41,11 @@ describe('PostgreSQL database integration', () => {
       maxPages: 50,
     });
     createdWebsiteId = site.id;
+
+    const job = await crawlJobs.create(site.id, 'RUNNING');
+    expect(job.status).toBe('RUNNING');
+    const pausedJob = await crawlJobs.updateStatus(job.id, 'PAUSED');
+    expect(pausedJob?.status).toBe('PAUSED');
 
     const first = await documents.saveDocument({
       websiteId: site.id,

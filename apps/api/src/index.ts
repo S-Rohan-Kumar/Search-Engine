@@ -80,12 +80,17 @@ async function checkHealth(): Promise<HealthStatus> {
   return health;
 }
 
+const websiteRepo = new WebsiteRepository(dbPool);
+const crawlJobRepo = new CrawlJobRepository(dbPool);
+const documentRepo = new DocumentRepository(dbPool);
+const analyticsRepo = new AnalyticsRepository(dbPool);
+
 const app = createApp({
   checkHealth,
-  websiteRepo: new WebsiteRepository(dbPool),
-  crawlJobRepo: new CrawlJobRepository(dbPool),
-  documentRepo: new DocumentRepository(dbPool),
-  analyticsRepo: new AnalyticsRepository(dbPool),
+  websiteRepo,
+  crawlJobRepo,
+  documentRepo,
+  analyticsRepo,
   frontier,
   workerRegistry,
   searchClient,
@@ -96,6 +101,45 @@ const app = createApp({
   },
 });
 
+let syncingIndex = false;
+
+async function syncPendingDocuments(): Promise<void> {
+  if (syncingIndex) {
+    return;
+  }
+  syncingIndex = true;
+  try {
+    const pending = await documentRepo.findPendingIndexDocuments(100);
+    if (pending.length === 0) {
+      return;
+    }
+    const docsWithUrls = await analyticsRepo.findDocumentContentsByIds(
+      pending.map((d) => d.id)
+    );
+    const payload = pending.map((doc) => ({
+      docId: doc.id,
+      url: docsWithUrls.get(doc.id)?.url ?? doc.canonicalUrl ?? '',
+      title: doc.title,
+      content: doc.content,
+      fetchedAt: Math.floor(doc.fetchedAt.getTime() / 1000),
+      headings: doc.headings.join(' '),
+    }));
+    await searchClient.indexDocuments(payload);
+    for (const doc of pending) {
+      await documentRepo.markDocumentIndexed(doc.id);
+    }
+    logger.info('Auto-synced pending documents to C++ search index', {
+      indexedCount: pending.length,
+    });
+  } catch (err) {
+    logger.warn('Background index sync skipped', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    syncingIndex = false;
+  }
+}
+
 async function bootstrap() {
   try {
     await runMigrations(dbPool);
@@ -104,6 +148,10 @@ async function bootstrap() {
       error: err instanceof Error ? err.message : String(err),
     });
   }
+
+  const syncTimer = setInterval(() => {
+    void syncPendingDocuments();
+  }, 5000);
 
   const server = app.listen(config.api.port, () => {
     logger.info('API server listening', {
@@ -115,6 +163,7 @@ async function bootstrap() {
 
   const shutdown = async (signal: string) => {
     logger.info('Shutting down API server', { signal });
+    clearInterval(syncTimer);
     server.close(async () => {
       await searchClient.close();
       await redisClient.quit().catch(() => undefined);

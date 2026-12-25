@@ -27,6 +27,7 @@ export interface CrawledPage {
   headings: string[];
   text: string;
   links: string[];
+  html?: string;
   durationMs: number;
 }
 

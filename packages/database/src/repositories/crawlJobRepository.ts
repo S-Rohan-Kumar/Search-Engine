@@ -44,7 +44,7 @@ export class CrawlJobRepository {
     const result = await this.db.query<CrawlJobRow>(
       `
         INSERT INTO crawl_jobs (website_id, status, started_at)
-        VALUES ($1, $2, CASE WHEN $2 = 'RUNNING' THEN NOW() ELSE NULL END)
+        VALUES ($1, $2::varchar, CASE WHEN $2::varchar = 'RUNNING' THEN NOW() ELSE NULL END)
         RETURNING *
       `,
       [websiteId, status]
@@ -73,9 +73,9 @@ export class CrawlJobRepository {
       `
         UPDATE crawl_jobs
         SET
-          status = $2,
-          started_at = COALESCE(started_at, CASE WHEN $2 = 'RUNNING' THEN NOW() ELSE NULL END),
-          finished_at = CASE WHEN $2 IN ('CANCELLED', 'COMPLETED', 'FAILED') THEN NOW() ELSE finished_at END
+          status = $2::varchar,
+          started_at = COALESCE(started_at, CASE WHEN $2::varchar = 'RUNNING' THEN NOW() ELSE NULL END),
+          finished_at = CASE WHEN $2::varchar IN ('CANCELLED', 'COMPLETED', 'FAILED') THEN NOW() ELSE finished_at END
         WHERE id = $1
         RETURNING *
       `,

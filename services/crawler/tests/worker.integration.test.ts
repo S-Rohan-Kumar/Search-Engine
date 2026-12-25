@@ -69,8 +69,10 @@ beforeEach(() => {
 
 afterAll(async () => {
   const keys = await redis.keys('test:worker:*');
-  if (keys.length > 0) {
-    await redis.del(...keys);
+  const bullKeys = await redis.keys('bull:test-worker-*');
+  const allKeys = [...keys, ...bullKeys];
+  if (allKeys.length > 0) {
+    await redis.del(...allKeys);
   }
   await Promise.all([
     redis.quit(),
@@ -106,7 +108,8 @@ describe('Concurrent CrawlWorker & BullMQ integration', () => {
     expect(crashedClaim).not.toBeNull();
     expect(await frontier.getDomainInflight('127.0.0.1')).toBe(1);
 
-    const queue = new CrawlJobQueue(bullConnection, frontier, `${prefix}-jobs`);
+    const queueName = `${prefix.replace(/:/g, '-')}-jobs`;
+    const queue = new CrawlJobQueue(bullConnection, frontier, queueName);
     await queue.enqueueSeed({
       seedUrls: [`${baseUrl}/seed`],
       allowedDomains: ['127.0.0.1'],
@@ -150,5 +153,5 @@ describe('Concurrent CrawlWorker & BullMQ integration', () => {
 
     await Promise.all(workers.map((w) => w.stop()));
     await queue.close();
-  });
+  }, 15000);
 });

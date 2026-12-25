@@ -1,10 +1,20 @@
 import crypto from 'node:crypto';
 import type { CrawledPage } from '../bfsCrawler.js';
 import { extractPageData } from '../extractor.js';
-import { fetchPage, type FetchOptions } from '../fetcher.js';
+import { fetchPage, type FetchFailureReason, type FetchOptions } from '../fetcher.js';
 import type { FrontierClient, FrontierUrlRecord } from '../frontier/index.js';
 import { RobotsPolicyCache } from '../security/index.js';
+import { isAllowedDomain } from '../url.js';
 import type { WorkerRegistry, WorkerState } from './workerRegistry.js';
+
+export interface WorkerPageFailure {
+  url: string;
+  depth: number;
+  status?: number;
+  reason: FetchFailureReason;
+  error: string;
+  durationMs: number;
+}
 
 export interface CrawlWorkerOptions {
   workerId?: string;
@@ -16,11 +26,13 @@ export interface CrawlWorkerOptions {
   maxDepth?: number;
   maxPages?: number;
   allowedDomains?: string[];
+  getAllowedDomains?: () => Promise<string[]> | string[];
   includeSubdomains?: boolean;
   respectRobotsTxt?: boolean;
   fetchOptions?: Omit<FetchOptions, 'allowedDomains' | 'includeSubdomains'>;
   registry?: WorkerRegistry;
   onPageCrawled?: (page: CrawledPage) => Promise<void> | void;
+  onPageFailed?: (failure: WorkerPageFailure) => Promise<void> | void;
   onError?: (error: unknown) => void;
 }
 
@@ -46,12 +58,14 @@ export class CrawlWorker {
   private readonly maxDepth: number;
   private readonly maxPages?: number;
   private readonly allowedDomains?: string[];
+  private readonly getAllowedDomains?: () => Promise<string[]> | string[];
   private readonly includeSubdomains: boolean;
   private readonly respectRobotsTxt: boolean;
   private readonly robotsCache: RobotsPolicyCache;
   private readonly fetchOptions: Omit<FetchOptions, 'allowedDomains' | 'includeSubdomains'>;
   private readonly registry?: WorkerRegistry;
   private readonly onPageCrawled?: (page: CrawledPage) => Promise<void> | void;
+  private readonly onPageFailed?: (failure: WorkerPageFailure) => Promise<void> | void;
   private readonly onError?: (error: unknown) => void;
 
   private state: WorkerState = 'stopped';
@@ -74,12 +88,14 @@ export class CrawlWorker {
     this.maxDepth = options.maxDepth ?? 3;
     this.maxPages = options.maxPages;
     this.allowedDomains = options.allowedDomains;
+    this.getAllowedDomains = options.getAllowedDomains;
     this.includeSubdomains = options.includeSubdomains ?? false;
     this.respectRobotsTxt = options.respectRobotsTxt ?? false;
     this.robotsCache = new RobotsPolicyCache(300000, options.fetchOptions?.userAgent ?? 'CrawlScopeBot');
     this.fetchOptions = options.fetchOptions ?? {};
     this.registry = options.registry;
     this.onPageCrawled = options.onPageCrawled;
+    this.onPageFailed = options.onPageFailed;
     this.onError = options.onError;
   }
 
@@ -198,6 +214,19 @@ export class CrawlWorker {
     }
 
     try {
+      const activeAllowedDomains = this.getAllowedDomains
+        ? await this.getAllowedDomains()
+        : this.allowedDomains;
+
+      if (
+        activeAllowedDomains &&
+        activeAllowedDomains.length > 0 &&
+        !isAllowedDomain(record.url, activeAllowedDomains, this.includeSubdomains)
+      ) {
+        await this.frontier.markCompleted(record.url, leaseToken);
+        return;
+      }
+
       if (this.respectRobotsTxt) {
         const allowed = await this.robotsCache.isAllowed(record.url, async (robotsUrl) => {
           const res = await fetchPage(robotsUrl, {
@@ -216,12 +245,22 @@ export class CrawlWorker {
 
       const fetchResult = await fetchPage(record.url, {
         ...this.fetchOptions,
-        allowedDomains: this.allowedDomains,
+        allowedDomains: activeAllowedDomains,
         includeSubdomains: this.includeSubdomains,
       });
 
       if (!fetchResult.ok) {
         this.failedCount++;
+        if (this.onPageFailed) {
+          await this.onPageFailed({
+            url: record.url,
+            depth: record.depth,
+            status: fetchResult.status,
+            reason: fetchResult.reason,
+            error: fetchResult.error,
+            durationMs: fetchResult.durationMs,
+          });
+        }
         await this.frontier.markFailed(record.url, leaseToken, `${fetchResult.reason}: ${fetchResult.error}`);
         return;
       }
@@ -235,7 +274,7 @@ export class CrawlWorker {
             depth: record.depth + 1,
             priority: record.depth + 1,
             discoveredFrom: fetchResult.finalUrl,
-            allowedDomains: this.allowedDomains,
+            allowedDomains: activeAllowedDomains,
             includeSubdomains: this.includeSubdomains,
           });
         }
@@ -253,6 +292,7 @@ export class CrawlWorker {
           headings: extracted.headings,
           text: extracted.text,
           links: extracted.links,
+          html: fetchResult.html,
           durationMs: fetchResult.durationMs,
         });
       }
