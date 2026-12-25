@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace crawlscope {
@@ -32,6 +33,11 @@ struct DocumentMetadata {
     uint64_t fetched_at = 0;
     uint32_t title_length = 0;
     uint32_t headings_length = 0;
+};
+
+struct MergeSegmentSource {
+    const class InvertedIndex* index = nullptr;
+    const std::unordered_set<uint64_t>* tombstones = nullptr;
 };
 
 class InvertedIndex {
@@ -70,6 +76,8 @@ public:
 
     void save_to_file(const std::string& path) const;
     static InvertedIndex load_from_file(const std::string& path);
+
+    static InvertedIndex merge(const std::vector<MergeSegmentSource>& sources);
 
 private:
     Tokenizer tokenizer_;

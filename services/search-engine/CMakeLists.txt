@@ -21,6 +21,7 @@ add_library(search_core
     src/pagerank.cpp
     src/ranking.cpp
     src/evaluation.cpp
+    src/segment_manager.cpp
 )
 
 target_include_directories(search_core PUBLIC
@@ -49,6 +50,7 @@ add_executable(search_core_tests
     tests/test_inverted_index.cpp
     tests/test_query_engine.cpp
     tests/test_ranking.cpp
+    tests/test_segments.cpp
 )
 
 target_link_libraries(search_core_tests PRIVATE

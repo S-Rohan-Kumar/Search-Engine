@@ -570,4 +570,114 @@ InvertedIndex InvertedIndex::load_from_file(const std::string& path) {
     return deserialize(buffer);
 }
 
+namespace {
+
+void merge_field_maps(
+    const std::vector<const std::unordered_map<std::string, std::vector<Posting>>*>& maps,
+    const std::vector<const std::unordered_set<uint64_t>*>& tombstones_per_source,
+    std::unordered_map<std::string, std::vector<Posting>>& out_index,
+    std::unordered_map<uint64_t, std::vector<std::string>>& out_doc_terms
+) {
+    std::unordered_set<std::string> all_terms;
+    for (const auto* map_ptr : maps) {
+        for (const auto& [term, postings] : *map_ptr) {
+            all_terms.insert(term);
+        }
+    }
+
+    std::vector<std::string> sorted_terms(all_terms.begin(), all_terms.end());
+    std::sort(sorted_terms.begin(), sorted_terms.end());
+
+    for (const auto& term : sorted_terms) {
+        std::vector<Posting> merged;
+        for (std::size_t s = 0; s < maps.size(); ++s) {
+            auto it = maps[s]->find(term);
+            if (it == maps[s]->end()) {
+                continue;
+            }
+            const auto* tombstones = tombstones_per_source[s];
+            for (const auto& posting : it->second) {
+                if (tombstones && tombstones->count(posting.doc_id) > 0) {
+                    continue;
+                }
+                merged.push_back(posting);
+            }
+        }
+
+        if (merged.empty()) {
+            continue;
+        }
+
+        std::sort(
+            merged.begin(),
+            merged.end(),
+            [](const Posting& a, const Posting& b) {
+                return a.doc_id < b.doc_id;
+            }
+        );
+
+        std::vector<Posting> deduped;
+        deduped.reserve(merged.size());
+        for (auto& p : merged) {
+            if (!deduped.empty() && deduped.back().doc_id == p.doc_id) {
+                deduped.back() = std::move(p);
+            } else {
+                deduped.push_back(std::move(p));
+            }
+        }
+
+        for (const auto& p : deduped) {
+            out_doc_terms[p.doc_id].push_back(term);
+        }
+        out_index[term] = std::move(deduped);
+    }
+}
+
+}
+
+InvertedIndex InvertedIndex::merge(const std::vector<MergeSegmentSource>& sources) {
+    bool use_stop_words = true;
+    if (!sources.empty() && sources[0].index != nullptr) {
+        use_stop_words = sources[0].index->remove_stop_words();
+    }
+
+    InvertedIndex merged(use_stop_words);
+    std::vector<const std::unordered_map<std::string, std::vector<Posting>>*> body_maps;
+    std::vector<const std::unordered_map<std::string, std::vector<Posting>>*> title_maps;
+    std::vector<const std::unordered_map<std::string, std::vector<Posting>>*> headings_maps;
+    std::vector<const std::unordered_set<uint64_t>*> tombstones_list;
+
+    for (const auto& src : sources) {
+        if (!src.index) {
+            continue;
+        }
+        body_maps.push_back(&src.index->index_);
+        title_maps.push_back(&src.index->title_index_);
+        headings_maps.push_back(&src.index->headings_index_);
+        tombstones_list.push_back(src.tombstones);
+
+        for (const auto& [doc_id, meta] : src.index->documents_) {
+            if (src.tombstones && src.tombstones->count(doc_id) > 0) {
+                continue;
+            }
+            auto prev = merged.documents_.find(doc_id);
+            if (prev != merged.documents_.end()) {
+                merged.total_tokens_ -= prev->second.doc_length;
+                merged.total_title_tokens_ -= prev->second.title_length;
+                merged.total_headings_tokens_ -= prev->second.headings_length;
+            }
+            merged.documents_[doc_id] = meta;
+            merged.total_tokens_ += meta.doc_length;
+            merged.total_title_tokens_ += meta.title_length;
+            merged.total_headings_tokens_ += meta.headings_length;
+        }
+    }
+
+    merge_field_maps(body_maps, tombstones_list, merged.index_, merged.doc_terms_);
+    merge_field_maps(title_maps, tombstones_list, merged.title_index_, merged.doc_title_terms_);
+    merge_field_maps(headings_maps, tombstones_list, merged.headings_index_, merged.doc_headings_terms_);
+
+    return merged;
+}
+
 }

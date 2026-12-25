@@ -1,8 +1,8 @@
 # CrawlScope Project State
 
 ## Current Status
-- **Current Phase:** Phase 8 — Ranking Engine: TF-IDF, BM25, and PageRank (Completed; GoogleTest suite verified)
-- **Next Recommended Step:** Phase 9 — Advanced Index Architecture (Immutable segments, manifest versioning, compaction, tombstones, reader lifetime)
+- **Current Phase:** Phase 9 — Advanced Index Architecture (Completed; GoogleTest suite verified)
+- **Next Recommended Step:** Phase 10 — Search API and Product Interface (REST endpoints connecting API to C++ search service + React/Tailwind/Recharts UI)
 
 ## Completed Features
 - **Phase 0:**
@@ -60,9 +60,13 @@
   - `LinkGraph` & `PageRankCalculator` with dangling-node probability redistribution and L1 convergence check (`services/search-engine/include/crawlscope/pagerank.hpp`, `src/pagerank.cpp`)
   - `RelevanceEvaluator` with `precision@k`, `recall@k`, `DCG@k`, `NDCG@10`, and multi-query summary (`services/search-engine/include/crawlscope/evaluation.hpp`, `src/evaluation.cpp`)
   - GoogleTest ranking, PageRank, and evaluation suite (`services/search-engine/tests/test_ranking.cpp`)
+- **Phase 9:**
+  - Sorted posting-list segment merger `InvertedIndex::merge` dropping tombstones across body, title, and headings fields (`services/search-engine/src/inverted_index.cpp`)
+  - `SegmentManager` & `IndexSnapshot` supporting immutable `.csidx` segments, atomic `manifest.csmf` publication, tombstone masking on updates/deletes, compaction, global-IDF multi-segment search, and safe file retirement tied to reader snapshot lifetimes (`services/search-engine/include/crawlscope/segment_manager.hpp`, `src/segment_manager.cpp`)
+  - GoogleTest segment, compaction, reader-lifetime, and concurrent-thread suite (`services/search-engine/tests/test_segments.cpp`)
 
 ## Pending Phases
-- Phase 9: Advanced index architecture (segments and compaction)
+- Phase 10: Search API and product interface
 - Phase 4: HTML extraction and document processing
 - Phase 5: PostgreSQL and document management
 - Phase 6: Custom inverted index in C++

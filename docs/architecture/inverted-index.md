@@ -21,5 +21,11 @@
 3. **Field Term & Posting Tables** (body, title, headings — each sorted lexicographically by term):
    - `term_count` (varint), followed by `term` (varint len + bytes), `posting_count` (varint)
    - Per posting: delta-encoded `doc_id` (varint), `term_frequency` (varint), `positions.size()` (varint), delta-encoded `positions` (varint)
+## Integrity Footer
 4. **Integrity Footer:**
    - `uint32_t` CRC32 checksum over all preceding bytes, verified before deserialization.
+
+## Segmented Index & Manifest (`Phase 9`)
+- Immutable segments are written to `seg_<NNNNNN>.csidx` via temporary-file validation and atomic `rename`.
+- `manifest.csmf` (`CSMF 1`) records the published index `version`, `next_segment_id`, active segment list, and per-segment tombstone IDs.
+- Updates and deletions mask older segments via tombstones without rewriting existing `.csidx` files; compaction (`merge_segments` / `compact_all`) merges sorted posting lists, drops tombstones, atomically publishes a new manifest, and defers deleting retired `.csidx` files until all active `IndexSnapshot` readers finish.
