@@ -16,7 +16,7 @@ export interface TransactionPool extends Queryable {
 
 export function createPgPool(): Pool {
   const config = loadConfig();
-  return new PgPool({
+  const pool = new PgPool({
     host: config.postgres.host,
     port: config.postgres.port,
     database: config.postgres.database,
@@ -26,6 +26,10 @@ export function createPgPool(): Pool {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 3000,
   });
+  pool.on('error', (err) => {
+    console.error('[CrawlScope DB] PostgreSQL pool error:', err.message);
+  });
+  return pool;
 }
 
 export async function withTransaction<T>(

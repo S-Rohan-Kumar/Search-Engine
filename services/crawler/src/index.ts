@@ -23,6 +23,10 @@ const redis = new Redis({
   maxRetriesPerRequest: 3,
 });
 
+redis.on('error', (err) => {
+  logger.warn('Redis connection error', { error: err.message });
+});
+
 const pgPool = createPgPool();
 const websiteRepo = new WebsiteRepository(pgPool);
 const documentRepo = new DocumentRepository(pgPool);

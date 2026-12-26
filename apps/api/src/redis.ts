@@ -14,3 +14,7 @@ export const redisClient = new Redis({
   },
   lazyConnect: true,
 });
+
+redisClient.on('error', (err) => {
+  console.error('[CrawlScope API] Redis client error:', err.message);
+});
